@@ -5,6 +5,7 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { z } from "https://deno.land/x/zod@v3.22.4/mod.ts";
 import { resolvePlanTier, type PlanTier } from "../_shared/planTier.ts";
 import { VISION_MODEL } from "../_shared/photoAnalysis.ts";
+import { resolveByokKeys } from "../_shared/byokResolver.ts";
 import type {
   AnalyzePropertyPhotosDeps,
   ParseBodyResult,
@@ -115,33 +116,47 @@ export function defaultDeps(): AnalyzePropertyPhotosDeps {
       return data.signedUrl;
     },
 
-    async callVisionModel(requestBody): Promise<VisionResponse> {
-      const openaiKey = pickKey("OPENAI_API_KEY");
-      const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
-      try {
-        const res = await fetch(OPENAI_CHAT_URL, {
-          method: "POST",
-          headers: {
-            Authorization: `Bearer ${openaiKey}`,
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify(requestBody),
-          signal: controller.signal,
-        });
-        if (!res.ok) {
-          const body = await res.text();
-          throw new Error(`OpenAI vision failed [${res.status}]: ${body.slice(0, 200)}`);
+    async resolveByokOpenaiKey(userId: string): Promise<string | null> {
+      const byok = await resolveByokKeys(supabase, userId);
+      return byok.active ? byok.openai : null;
+    },
+
+    async callVisionModel(requestBody, userOpenaiKey): Promise<VisionResponse> {
+      async function call(key: string): Promise<VisionResponse> {
+        const controller = new AbortController();
+        const timeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+        try {
+          const res = await fetch(OPENAI_CHAT_URL, {
+            method: "POST",
+            headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+            body: JSON.stringify(requestBody),
+            signal: controller.signal,
+          });
+          if (!res.ok) {
+            const body = await res.text();
+            throw new Error(`OpenAI vision failed [${res.status}]: ${body.slice(0, 200)}`);
+          }
+          const data = await res.json();
+          return {
+            content: data.choices?.[0]?.message?.content ?? null,
+            inputTokens: data.usage?.prompt_tokens ?? 0,
+            outputTokens: data.usage?.completion_tokens ?? 0,
+          };
+        } finally {
+          clearTimeout(timeout);
         }
-        const data = await res.json();
-        return {
-          content: data.choices?.[0]?.message?.content ?? null,
-          inputTokens: data.usage?.prompt_tokens ?? 0,
-          outputTokens: data.usage?.completion_tokens ?? 0,
-        };
-      } finally {
-        clearTimeout(timeout);
       }
+      if (userOpenaiKey) {
+        try {
+          return await call(userOpenaiKey);
+        } catch (err) {
+          if (/\[(401|403|429)\]/.test(err instanceof Error ? err.message : String(err))) {
+            return await call(pickKey("OPENAI_API_KEY"));
+          }
+          throw err;
+        }
+      }
+      return call(pickKey("OPENAI_API_KEY"));
     },
 
     async markPhotoComplete(photoId, analysis) {

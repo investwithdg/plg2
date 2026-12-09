@@ -54,7 +54,9 @@ export interface AnalyzePropertyPhotosDeps {
   markPhotoAnalyzing: (photoId: string) => Promise<void>;
   createSignedUrl: (storagePath: string, expiresInSeconds: number) => Promise<string | null>;
   /** Raw transport only — the prompt/schema are built here so they stay unit-testable. */
-  callVisionModel: (requestBody: Record<string, unknown>) => Promise<VisionResponse>;
+  callVisionModel: (requestBody: Record<string, unknown>, userOpenaiKey?: string) => Promise<VisionResponse>;
+  /** Optional — resolves the user's BYOK OpenAI key (null when BYOK is not active). */
+  resolveByokOpenaiKey?: (userId: string) => Promise<string | null>;
   markPhotoComplete: (photoId: string, analysis: PhotoAnalysis) => Promise<void>;
   markPhotoError: (photoId: string, message: string) => Promise<void>;
   recordPhotoAnalysisCost: (
@@ -95,6 +97,8 @@ export async function analyzePendingPhotos(
     return { processed: 0, failed: 0 };
   }
 
+  const byokOpenaiKey = deps.resolveByokOpenaiKey ? await deps.resolveByokOpenaiKey(userId) : null;
+
   const settled = await Promise.all(
     photos.map(async (photo): Promise<{ ok: boolean; usage?: TokenUsage }> => {
       try {
@@ -105,7 +109,7 @@ export async function analyzePendingPhotos(
         );
         if (!signedUrl) throw new Error("Could not create a signed URL for the stored photo");
 
-        const response = await deps.callVisionModel(buildVisionRequestBody(signedUrl));
+        const response = await deps.callVisionModel(buildVisionRequestBody(signedUrl), byokOpenaiKey ?? undefined);
         const analysis = parsePhotoAnalysis(response.content);
         await deps.markPhotoComplete(photo.id, analysis);
 

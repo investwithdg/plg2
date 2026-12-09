@@ -9,6 +9,7 @@ import {
 } from "../_shared/photoAnalysis.ts";
 import { type TokenUsage, pickKey, extractWithPerplexity, enrichWithPerplexity, generateCopy } from "../_shared/llm.ts";
 import { parseExistingListingFHA } from "../_shared/fha.ts";
+import { resolveByokKeys } from "../_shared/byokResolver.ts";
 import { sanitizeForLLM } from "../_shared/security.ts";
 import { resolvePlanTier } from "../_shared/planTier.ts";
 
@@ -213,9 +214,6 @@ async function process(propertyId: string, reason?: string) {
   let failedStep: string | null = null;
 
   try {
-    const perplexityKey = pickKey("PERPLEXITY_API_KEY");
-    const openaiKey = pickKey("OPENAI_API_KEY");
-
     const { data: property, error: propErr } = await supabase
       .from("properties")
       .select("*")
@@ -224,6 +222,52 @@ async function process(propertyId: string, reason?: string) {
     if (propErr || !property) {
       failedStep = "load";
       throw new Error(`Property not found: ${propErr?.message}`);
+    }
+
+    const userId = property.user_id as string | null;
+
+    // BYOK key resolution — once per generation, never throws
+    let byokOpenai: string | null = null;
+    let byokPerplexity: string | null = null;
+    let byokActive = false;
+    let byokFallback = false;
+    if (userId) {
+      const byok = await resolveByokKeys(supabase, userId);
+      byokActive = byok.active;
+      byokOpenai = byok.openai;
+      byokPerplexity = byok.perplexity;
+    }
+
+    const perplexityKey = byokPerplexity ?? pickKey("PERPLEXITY_API_KEY");
+    const openaiKey = byokOpenai ?? pickKey("OPENAI_API_KEY");
+
+    // Auto-fallback: if a BYOK key returns 401/403/429, retry that step with the platform key,
+    // mark that key invalid asynchronously, and set byokFallback for end-of-run DB writes.
+    async function withFallback<T>(
+      byokKey: string | null,
+      provider: "openai" | "perplexity",
+      platformEnvVar: string,
+      op: (key: string) => Promise<T>,
+    ): Promise<T> {
+      const resolvedKey = byokKey ?? pickKey(platformEnvVar);
+      if (!byokKey) return op(resolvedKey);
+      try {
+        return await op(resolvedKey);
+      } catch (err) {
+        if (/\[(401|403|429)\]/.test(err instanceof Error ? err.message : String(err))) {
+          byokFallback = true;
+          log(propertyId, "byok_key_failed", { provider });
+          if (userId) {
+            (supabase.from("user_provider_keys" as never) as any)
+              .update({ is_valid: false, updated_at: new Date().toISOString() })
+              .eq("user_id", userId)
+              .eq("provider", provider)
+              .then(() => {}).catch(() => {});
+          }
+          return op(pickKey(platformEnvVar));
+        }
+        throw err;
+      }
     }
 
     // Resolve the property type profile for this generation
@@ -252,15 +296,9 @@ async function process(propertyId: string, reason?: string) {
       parsed: extracted,
       raw: extractRaw,
       usage: extractionUsage,
-    } = await extractWithPerplexity(
-      perplexityKey,
-      propertyId,
-      {
-        address: safeAddress,
-        source_url: safeSourceUrl,
-      },
-      profile.extraction.supplementalInstruction,
-    );
+    } = await withFallback(byokPerplexity, "perplexity", "PERPLEXITY_API_KEY",
+      (k) => extractWithPerplexity(k, propertyId, { address: safeAddress, source_url: safeSourceUrl },
+        profile.extraction.supplementalInstruction));
     const extractionLatency = Date.now() - extractStart;
     log(propertyId, "extraction_done", {
       latencyMs: extractionLatency,
@@ -279,7 +317,8 @@ async function process(propertyId: string, reason?: string) {
     if (existingListingRaw) {
       log(propertyId, "fha_parse_start");
       await updateStep(supabase, propertyId, "researching_property", "verifying FHA");
-      const fhaRes = await parseExistingListingFHA(openaiKey, propertyId, existingListingRaw);
+      const fhaRes = await withFallback(byokOpenai, "openai", "OPENAI_API_KEY",
+        (k) => parseExistingListingFHA(k, propertyId, existingListingRaw));
       fhaCompliantParts = fhaRes.compliant_parts;
       fhaViolations = fhaRes.violations;
       fhaComplianceScore = fhaRes.compliance_score;
@@ -343,7 +382,8 @@ async function process(propertyId: string, reason?: string) {
       enrichmentLatency = 0;
     } else {
       const enrichStart = Date.now();
-      const result = await enrichWithPerplexity(perplexityKey, propertyId, resolvedAddress, propertyType);
+      const result = await withFallback(byokPerplexity, "perplexity", "PERPLEXITY_API_KEY",
+        (k) => enrichWithPerplexity(k, propertyId, resolvedAddress, propertyType));
       enrich = result.parsed;
       enrichRaw = result.raw;
       enrichmentUsage = result.usage;
@@ -443,7 +483,8 @@ async function process(propertyId: string, reason?: string) {
 
     const results = await Promise.allSettled(
       copyTypes.map((c, i) =>
-        generateCopy(openaiKey, propertyId, context, c.instruction, c.type, composedSystemPrompt).then((r) => ({
+        withFallback(byokOpenai, "openai", "OPENAI_API_KEY",
+          (k) => generateCopy(k, propertyId, context, c.instruction, c.type, composedSystemPrompt)).then((r) => ({
           ...r,
           copy_type: c.type,
           generation_number: i + 1,
@@ -451,7 +492,6 @@ async function process(propertyId: string, reason?: string) {
       ),
     );
 
-    const userId = property.user_id as string | null;
     let successCount = 0;
     let copyInputTokens = 0;
     let copyOutputTokens = 0;
@@ -508,21 +548,17 @@ async function process(propertyId: string, reason?: string) {
       copy_input_tokens: copyInputTokens + fhaParseUsage.inputTokens,
       copy_output_tokens: copyOutputTokens + fhaParseUsage.outputTokens,
       copy_cost_usd: copyCostUsd + fhaParseUsage.costUsd,
-    });
+      ...(byokActive ? { key_source: byokFallback ? "platform" : "byok" } : {}),
+    } as never);
     if (costErr) {
       log(propertyId, "cost_insert_failed", { error: costErr.message });
     } else {
       log(propertyId, "cost_recorded", { totalCostUsd: totalCost });
     }
 
-    await supabase
-      .from("properties")
-      .update({
-        status: "complete",
-        enrichment_step: "done",
-        failed_step: null,
-      })
-      .eq("id", propertyId);
+    const finalUpdate: Record<string, unknown> = { status: "complete", enrichment_step: "done", failed_step: null };
+    if (byokActive) finalUpdate.byok_fallback = byokFallback;
+    await supabase.from("properties").update(finalUpdate as never).eq("id", propertyId);
 
     log(propertyId, "complete", {
       totalMs: Date.now() - totalStart,
