@@ -64,7 +64,7 @@ export async function describeFunctionInvokeError(error: unknown): Promise<strin
         ) {
           return typeof body.message === "string"
             ? body.message
-            : "Create a free account for 5 monthly generations, or start your 7-day free Pro trial.";
+            : "You've reached the monthly free tryout allowance (5/mo + 1 Pro sample). Start a 7-day free Pro or Elite trial for unlimited generations.";
         }
         return body.error;
       }

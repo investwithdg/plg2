@@ -1469,9 +1469,10 @@ export const ARTICLES: Article[] = [
                 Instagram/Facebook post, and buyer email copy — all from a single 15-second run.
               </li>
               <li>
-                <strong>Free tier + 7-day Pro trial.</strong> 5 free generations per month with a
-                free account (no card), including one Pro-tier sample, plus a 7-day free Pro trial
-                for unlimited volume.
+                <strong>No-account free tryout + 7-day Pro &amp; Elite trials.</strong> Try PLG free
+                right on the homepage without an account or plan (5 monthly generations on SFR,
+                FSBO, and ROW + 1 Pro-tier sample), or start a 7-day free trial on Pro or Elite for
+                unlimited volume.
               </li>
             </ul>
             <p>
@@ -1497,8 +1498,8 @@ export const ARTICLES: Article[] = [
               <p className="text-win95-11 font-bold mb-2">Decision guide:</p>
               <ul className="space-y-2 text-win95-11">
                 <li>
-                  <strong>You want to test AI listing copy for free, right now:</strong> PLG — 10
-                  free/month, no credit card.
+                  <strong>You want to test AI listing copy for free, right now:</strong> PLG — try
+                  free with no account needed (5/month on SFR, FSBO, and ROW + 1 Pro-tier sample).
                 </li>
                 <li>
                   <strong>You want to edit an AI draft by hand:</strong> ChatGPT works, but budget
@@ -1665,7 +1666,8 @@ export const ARTICLES: Article[] = [
               on every generation — you don't configure it.
             </p>
             <p>
-              Free to try — 10 generations per month, no credit card:{" "}
+              Try free with no account needed (5/mo on SFR, FSBO, ROW + 1 Pro-tier sample), or start
+              a 7-day Pro/Elite trial:{" "}
               <a href="/" className="underline">
                 PropertyListingGenerator.com
               </a>

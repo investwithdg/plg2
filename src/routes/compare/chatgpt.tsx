@@ -74,8 +74,8 @@ const FEATURES = [
     rival: "Only if you provide it manually",
   },
   {
-    feature: "Free tier & trial",
-    plg: "5 free/mo + 1 Pro-tier sample + 7-day Pro trial",
+    feature: "Free tryout & trial",
+    plg: "5 free/mo on / (no account) + 1 Pro sample + 7-day Pro/Elite trials",
     rival: "Free with limits / $20/mo for GPT-4",
   },
   {

@@ -39,11 +39,15 @@ const FEATURES = [
   { feature: "Input method", plg: "Paste an address or URL", rival: "Type a prompt in the editor" },
   { feature: "Real estate expertise", plg: "Purpose-built", rival: "None" },
   {
-    feature: "Free tier & trial",
-    plg: "5 free/mo (free account) + 7-day Pro trial",
+    feature: "Free tryout & trial",
+    plg: "5 free/mo on / (no account) + 1 Pro sample + 7-day Pro/Elite trials",
     rival: "Limited Magic Write uses",
   },
-  { feature: "Pro price", plg: "$49/mo ($39/mo annual)", rival: "$13/mo (Canva Pro)" },
+  {
+    feature: "Pro & Elite pricing",
+    plg: "Pro $49/mo ($39/mo annual) · Elite $99/mo ($79/mo annual)",
+    rival: "$13/mo (Canva Pro)",
+  },
 ];
 
 function VsCanva() {

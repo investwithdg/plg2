@@ -45,7 +45,7 @@ const FEATURES = [
   },
   {
     feature: "Property types supported",
-    plg: "SFR/FSBO/ROW free; 1 Pro-tier sample/mo included",
+    plg: "SFR/FSBO/ROW free on /; 1 Pro-tier sample/mo included",
     rival: "Residential focus (lead gen only)",
   },
   {
@@ -69,13 +69,13 @@ const FEATURES = [
     rival: "No",
   },
   {
-    feature: "Free tier & trial",
-    plg: "5 free/mo + 1 Pro-tier sample + 7-day Pro trial",
+    feature: "Free tryout & trial",
+    plg: "5 free/mo on / (no account) + 1 Pro sample + 7-day Pro/Elite trials",
     rival: "No free tier",
   },
   {
-    feature: "Pro price",
-    plg: "$49/mo ($39/mo annual)",
+    feature: "Pro & Elite pricing",
+    plg: "Pro $49/mo ($39/mo annual) · Elite $99/mo ($79/mo annual)",
     rival: "$99/mo+",
   },
 ];

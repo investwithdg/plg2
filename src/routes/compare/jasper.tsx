@@ -60,11 +60,15 @@ const FEATURES = [
     rival: "Broad marketing focus",
   },
   {
-    feature: "Free tier & trial",
-    plg: "5 free/mo + 1 Pro-tier sample + 7-day Pro trial",
+    feature: "Free tryout & trial",
+    plg: "5 free/mo on / (no account) + 1 Pro sample + 7-day Pro/Elite trials",
     rival: "7-day trial, then $49/mo+",
   },
-  { feature: "Pro price", plg: "$49/mo ($39/mo annual)", rival: "$49-$125/mo" },
+  {
+    feature: "Pro & Elite pricing",
+    plg: "Pro $49/mo ($39/mo annual) · Elite $99/mo ($79/mo annual)",
+    rival: "$49-$125/mo",
+  },
 ];
 
 function VsJasper() {

@@ -29,14 +29,14 @@ const SECTIONS: { title: string; body: ReactNode }[] = [
     ),
   },
   {
-    title: "Free vs Pro (7-Day Trial)",
+    title: "Free Tryout vs Pro & Elite (7-Day Trial)",
     body: (
       <p>
-        Create a free account (no card) for 5 monthly generations on{" "}
-        <span className="font-bold">SFR</span>, <span className="font-bold">FSBO</span>, and{" "}
+        Try PLG free right on the homepage — no account or plan required — for 5 monthly generations
+        on <span className="font-bold">SFR</span>, <span className="font-bold">FSBO</span>, and{" "}
         <span className="font-bold">ROW</span> + 1 Pro-tier sample (marked{" "}
-        <span className="font-bold">★</span>). Pro ($49/mo) starts with a 7-day free trial and
-        unlocks unlimited volume across all 11 property types.
+        <span className="font-bold">★</span>). Pro ($49/mo) and Elite ($99/mo) both start with a
+        7-day free trial (card required) and unlock unlimited volume across all 11 property types.
       </p>
     ),
   },

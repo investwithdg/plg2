@@ -56,11 +56,15 @@ const FEATURES = [
     rival: "None — SaaS/e-commerce focused",
   },
   {
-    feature: "Free tier & trial",
-    plg: "5 free/mo (free account) + 7-day Pro trial",
+    feature: "Free tryout & trial",
+    plg: "5 free/mo on / (no account) + 1 Pro sample + 7-day Pro/Elite trials",
     rival: "Free plan with limits",
   },
-  { feature: "Pro price", plg: "$49/mo ($39/mo annual)", rival: "$49/mo+" },
+  {
+    feature: "Pro & Elite pricing",
+    plg: "Pro $49/mo ($39/mo annual) · Elite $99/mo ($79/mo annual)",
+    rival: "$49/mo+",
+  },
 ];
 
 function VsCopyAI() {

@@ -12,6 +12,7 @@ import GenerationProgressModal from "@/components/GenerationProgressModal";
 import AuthModal from "@/components/AuthModal";
 import ListingHistory from "@/components/ListingHistory";
 import PhotoAttachmentTray from "@/components/PhotoAttachmentTray";
+import TurnstileWidget from "@/components/TurnstileWidget";
 import { RetroButton, RetroInput, RetroWindow } from "@/components/retro";
 import ResearchDossier from "@/components/ResearchDossier";
 import { analyzePropertyPhotos, uploadPropertyPhotos } from "@/lib/propertyPhotos";
@@ -19,6 +20,23 @@ import { describeFunctionInvokeError, parsePropertyInput } from "@/lib/parseProp
 import { track } from "@/lib/posthog";
 import { buildExportFilename, downloadTextFile } from "@/lib/export/listing-export";
 import { useGoogleAutocomplete } from "@/hooks/useGoogleAutocomplete";
+import {
+  FREE_LIMIT,
+  FREE_PRO_TIER_LIMIT,
+  FREE_PROPERTY_TYPES,
+  isProTierPropertyType,
+  getUtcMonthWindow,
+  getOrCreateAnonymousId,
+  loadAnonymousRuns,
+  saveAnonymousRun,
+  getAnonymousMonthlyUsage,
+  syncAnonymousQuotaMirrors,
+  savePendingDraft,
+  consumePendingDraft,
+  savePendingCheckout,
+  consumePendingCheckout,
+  type AnonymousRunRecord,
+} from "@/lib/anonymousRuns";
 
 type PropertyType =
   "sfr" | "mf" | "str" | "mtr" | "ltr" | "fsbo" | "estate" | "lux" | "commercial" | "lease" | "row";
@@ -28,14 +46,18 @@ type PaywallReason = "free_limit" | "pro_tier_limit" | "upgrade_intent";
 /** Vision+ background photo pipeline state (Elite only). */
 type PhotoEnhancementStatus = "idle" | "uploading" | "analyzing" | "complete" | "error";
 
-const FREE_LIMIT = 5;
-const FREE_PRO_TIER_LIMIT = 1;
-const FREE_WINDOW_DAYS = 30;
-const FREE_PROPERTY_TYPES: PropertyType[] = ["sfr", "fsbo", "row"];
-const PENDING_TRIAL_STORAGE_KEY = "plg_pending_pro_trial";
-const PENDING_DRAFT_STORAGE_KEY = "plg_pending_draft";
+const TURNSTILE_SITE_KEY = import.meta.env.VITE_TURNSTILE_SITE_KEY as string | undefined;
 
-const isProTierPropertyType = (type: PropertyType) => !FREE_PROPERTY_TYPES.includes(type);
+function isDevHost(): boolean {
+  if (typeof window === "undefined") return true;
+  const host = window.location?.hostname || "";
+  return (
+    host === "localhost" ||
+    host === "127.0.0.1" ||
+    host.endsWith(".lovable.app") ||
+    host.endsWith(".lovableproject.com")
+  );
+}
 
 async function readFunctionInvokeErrorBody(
   error: unknown,
@@ -79,38 +101,62 @@ export default function RetroGenerator() {
   const [totalGenerations, setTotalGenerations] = useState<number | null>(null);
   const isGeneratingRef = useRef(false);
   const [showMismatchWarning, setShowMismatchWarning] = useState(false);
+  const [anonymousRuns, setAnonymousRuns] = useState<AnonymousRunRecord[]>(() =>
+    typeof window !== "undefined" ? loadAnonymousRuns() : [],
+  );
+  const [viewedRun, setViewedRun] = useState<AnonymousRunRecord | null>(null);
+  const [brandSignature, setBrandSignature] = useState<string | null>(null);
+  const [turnstileToken, setTurnstileToken] = useState<string | null>(null);
+  const [turnstileError, setTurnstileError] = useState(false);
+  const [turnstileWidgetKey, setTurnstileWidgetKey] = useState(0);
+  const [turnstilePendingNotice, setTurnstilePendingNotice] = useState(false);
+
   const { plan, isLoading: planLoading } = usePlanTier(user);
   const isProUser = plan === "pro" || plan === "elite";
   // Vision+ is Elite-exclusive. Non-Elite users don't see the tray at all —
   // this stays a clean upsell surface rather than a locked/disabled control.
   const isEliteUser = plan === "elite" && !!user;
+  const anonymousTurnstileRequired = Boolean(!user && !isDevHost() && TURNSTILE_SITE_KEY);
 
-  // Sync signed-in free-account monthly generation usage (total + Pro-tier sample) from Supabase.
+  const resetTurnstileWidget = useCallback(() => {
+    setTurnstileToken(null);
+    setTurnstileError(false);
+    setTurnstilePendingNotice(false);
+    setTurnstileWidgetKey((k) => k + 1);
+  }, []);
+
+  // Sync monthly generation usage:
+  // - Anonymous (!user): derived from localStorage plg_anonymous_runs_v1 in current UTC calendar month
+  // - Signed-in free user: queried from Supabase properties table in the same UTC calendar month
   useEffect(() => {
     if (!user) {
-      setGenerationsUsed(0);
-      setProTierGenerationsUsed(0);
+      const runs = loadAnonymousRuns();
+      setAnonymousRuns(runs);
+      const { used, proTierUsed } = getAnonymousMonthlyUsage(runs);
+      setGenerationsUsed(used);
+      setProTierGenerationsUsed(proTierUsed);
+      syncAnonymousQuotaMirrors(used, proTierUsed);
       return;
     }
     if (isProUser) return;
     let cancelled = false;
 
     (async () => {
-      const sinceWindow = new Date(Date.now() - FREE_WINDOW_DAYS * 86400_000).toISOString();
+      const { monthStartIso } = getUtcMonthWindow();
       const [totalRes, proTierRes] = await Promise.all([
         supabase
           .from("properties")
           .select("id", { count: "exact", head: true })
           .eq("user_id", user.id)
           .neq("status", "error")
-          .gte("created_at", sinceWindow),
+          .gte("created_at", monthStartIso),
         supabase
           .from("properties")
           .select("id", { count: "exact", head: true })
           .not("property_type", "in", `(${FREE_PROPERTY_TYPES.join(",")})`)
           .eq("user_id", user.id)
           .neq("status", "error")
-          .gte("created_at", sinceWindow),
+          .gte("created_at", monthStartIso),
       ]);
 
       if (!cancelled) {
@@ -128,33 +174,29 @@ export default function RetroGenerator() {
     };
   }, [user, isProUser]);
 
-  // Restore any draft input saved before an OAuth sign-in redirect, and reopen the
-  // Pro 7-day trial modal if the user signed in from the upgrade flow.
+  // Fetch Elite brand signature for custom certificate branding if available.
   useEffect(() => {
-    if (typeof window === "undefined") return;
-    if (authLoading || planLoading) return;
-    if (!user) return;
-
-    const draftRaw = window.sessionStorage.getItem(PENDING_DRAFT_STORAGE_KEY);
-    if (draftRaw) {
-      window.sessionStorage.removeItem(PENDING_DRAFT_STORAGE_KEY);
+    if (!isEliteUser || !user) {
+      setBrandSignature(null);
+      return;
+    }
+    let cancelled = false;
+    (async () => {
       try {
-        const draft = JSON.parse(draftRaw) as { query?: string; propertyType?: PropertyType };
-        if (draft.query) setQuery(draft.query);
-        if (draft.propertyType) setPropertyType(draft.propertyType);
+        const builder = supabase.from("brand_profiles").select("signature").eq("user_id", user.id);
+        if (typeof builder?.maybeSingle !== "function") return;
+        const { data } = await builder.maybeSingle();
+        if (!cancelled) {
+          setBrandSignature(data?.signature ?? null);
+        }
       } catch {
-        /* ignore malformed draft */
+        /* ignore if brand_profiles is unavailable */
       }
-    }
-
-    const pending = window.sessionStorage.getItem(PENDING_TRIAL_STORAGE_KEY);
-    if (!pending) return;
-    window.sessionStorage.removeItem(PENDING_TRIAL_STORAGE_KEY);
-    if (!isProUser) {
-      setPaywallReason("free_limit");
-      setShowPaywall(true);
-    }
-  }, [user, authLoading, planLoading, isProUser]);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [isEliteUser, user]);
 
   // Files currently sitting in the attachment tray (pre-upload), plus a key we
   // bump to remount — and therefore clear — the tray after a successful submit.
@@ -171,6 +213,9 @@ export default function RetroGenerator() {
     email: "",
   });
   const trackedGenerationPropertyIdRef = useRef<string | null>(null);
+  const persistedAnonPropertyIdRef = useRef<string | null>(null);
+  const pendingCheckoutTriggeredRef = useRef(false);
+  const pendingDraftTriggeredRef = useRef(false);
 
   const {
     status,
@@ -182,6 +227,8 @@ export default function RetroGenerator() {
     stopPolling,
   } = usePropertyPolling(propertyId);
 
+  const activePropertyId = propertyId ?? viewedRun?.propertyId ?? null;
+  const activeProperty = property ?? viewedRun?.property ?? null;
   const selectedProTier = isProTierPropertyType(propertyType);
   const generationsLeft = Math.max(0, FREE_LIMIT - generationsUsed);
   const proTierGenerationsLeft = Math.max(0, FREE_PRO_TIER_LIMIT - proTierGenerationsUsed);
@@ -306,6 +353,7 @@ export default function RetroGenerator() {
             enrichmentData={enrichmentData || {}}
             property={property}
             isProUser={isProUser}
+            brandSignature={brandSignature}
             onUpgradeIntent={() => {
               setPaywallReason("upgrade_intent");
               setShowPaywall(true);
@@ -317,6 +365,27 @@ export default function RetroGenerator() {
       setOutputs(outputMap);
       setShowProgress(false);
       setHistoryKey((k) => k + 1);
+
+      if (!user && propertyId && persistedAnonPropertyIdRef.current !== propertyId) {
+        persistedAnonPropertyIdRef.current = propertyId;
+        const savedRuns = saveAnonymousRun({
+          propertyId,
+          address: property?.address || query,
+          propertyType: property?.property_type || propertyType,
+          createdAt: property?.created_at || new Date().toISOString(),
+          property,
+          copies: {
+            mls: typeof outputMap.mls === "string" ? outputMap.mls : "",
+            social: typeof outputMap.social === "string" ? outputMap.social : "",
+            email: typeof outputMap.email === "string" ? outputMap.email : "",
+          },
+          enrichmentData,
+        });
+        setAnonymousRuns(savedRuns);
+        const { used, proTierUsed } = getAnonymousMonthlyUsage(savedRuns);
+        setGenerationsUsed(used);
+        setProTierGenerationsUsed(proTierUsed);
+      }
 
       // Check for property type mismatch warning (e.g. user selected residential/lux but search says raw land)
       if (property && property.property_type) {
@@ -344,152 +413,287 @@ export default function RetroGenerator() {
     property,
     enrichmentData,
     isProUser,
+    brandSignature,
     propertyType,
     propertyId,
+    user,
+    query,
     fireLoopsEvent,
   ]);
 
-  const handleGenerate = async () => {
-    if (isGeneratingRef.current) return;
-    if (!query.trim()) return;
+  const runGeneration = useCallback(
+    async (override?: { query?: string; propertyType?: PropertyType }) => {
+      if (isGeneratingRef.current) return;
+      const effectiveQuery = override?.query ?? query;
+      const effectivePropertyType = override?.propertyType ?? propertyType;
+      const effectiveSelectedProTier = isProTierPropertyType(effectivePropertyType);
+      if (!effectiveQuery.trim()) return;
 
-    // Freemium gate 1: visitors must create/sign in to a free account (no card required)
-    // so every trial run captures verified user identity and listing data.
-    if (!user) {
-      if (typeof window !== "undefined") {
-        window.sessionStorage.setItem(
-          PENDING_DRAFT_STORAGE_KEY,
-          JSON.stringify({ query, propertyType }),
-        );
-      }
-      setAuthModalMode("signup");
-      setAuthModalSubtitle(
-        `Create a free account (no card required) for ${FREE_LIMIT} free monthly generations + 1 Pro-tier property sample.`,
-      );
-      setShowAuthModal(true);
-      track("auth_prompted_for_free_generation", { property_type: propertyType });
-      return;
-    }
-
-    // Freemium gate 2: signed-in free users hitting monthly cap or Pro-tier cap get the
-    // 7-day free Pro trial modal.
-    if (!isProUser && selectedProTier && proTierGenerationsUsed >= FREE_PRO_TIER_LIMIT) {
-      setPaywallReason("pro_tier_limit");
-      setShowPaywall(true);
-      track("paywall_shown", { reason: "pro_tier_limit_local", property_type: propertyType });
-      return;
-    }
-
-    if (!isProUser && generationsUsed >= FREE_LIMIT) {
-      setPaywallReason("free_limit");
-      setShowPaywall(true);
-      track("paywall_shown", { reason: "free_limit_exceeded_local", property_type: propertyType });
-      return;
-    }
-
-    setOutputs(null);
-    setPropertyId(null);
-    setPhotoEnhancement({ status: "idle", count: 0 });
-    setShowProgress(true);
-    isGeneratingRef.current = true;
-
-    track("generation_started", { property_type: propertyType, is_authenticated: true });
-
-    try {
-      const parsed = parsePropertyInput(query);
-      if (!parsed.url && !parsed.address) {
-        throw new Error("Enter an address or paste a listing URL.");
+      // Monthly quota checks (applies equally to anonymous visitors and signed-in free users).
+      if (!isProUser && effectiveSelectedProTier && proTierGenerationsUsed >= FREE_PRO_TIER_LIMIT) {
+        setPaywallReason("pro_tier_limit");
+        setShowPaywall(true);
+        track("paywall_shown", {
+          reason: "pro_tier_limit_local",
+          property_type: effectivePropertyType,
+        });
+        return;
       }
 
-      const { data, error } = await supabase.functions.invoke("receive-property", {
-        body: {
+      if (!isProUser && generationsUsed >= FREE_LIMIT) {
+        setPaywallReason("free_limit");
+        setShowPaywall(true);
+        track("paywall_shown", {
+          reason: "free_limit_exceeded_local",
+          property_type: effectivePropertyType,
+        });
+        return;
+      }
+
+      // Invisible Turnstile check for anonymous visitors on non-dev hosts.
+      if (anonymousTurnstileRequired) {
+        if (turnstileError) {
+          sonnerToast.error(
+            "Security check couldn't load — please disable adblockers or refresh to try again.",
+          );
+          return;
+        }
+        if (!turnstileToken) {
+          setTurnstilePendingNotice(true);
+          sonnerToast("Completing security check...");
+          return;
+        }
+      }
+
+      setViewedRun(null);
+      setOutputs(null);
+      setPropertyId(null);
+      setShowMismatchWarning(false);
+      setPhotoEnhancement({ status: "idle", count: 0 });
+      setShowProgress(true);
+      isGeneratingRef.current = true;
+
+      track("generation_started", {
+        property_type: effectivePropertyType,
+        is_authenticated: !!user,
+      });
+
+      try {
+        const parsed = parsePropertyInput(effectiveQuery);
+        if (!parsed.url && !parsed.address) {
+          throw new Error("Enter an address or paste a listing URL.");
+        }
+
+        const invokeBody: Record<string, unknown> = {
           ...parsed,
-          propertyType,
+          propertyType: effectivePropertyType,
           source: "generator",
           // When outputs already exist, this is a regeneration — bypass dedup
           ...(outputs ? { regenerate: true } : {}),
-        },
-      });
+        };
 
-      if (error) throw error;
+        if (!user) {
+          invokeBody.anonymousId = getOrCreateAnonymousId();
+          if (turnstileToken) {
+            invokeBody.turnstileToken = turnstileToken;
+          }
+        }
 
-      if (data?.error && !data?.propertyId) {
-        if (data.error === "auth_required") {
-          setShowProgress(false);
+        const { data, error } = await supabase.functions.invoke("receive-property", {
+          body: invokeBody,
+        });
+
+        if (error) throw error;
+
+        if (data?.error && !data?.propertyId) {
+          if (data.error === "auth_required") {
+            setShowProgress(false);
+            savePendingDraft({
+              query: effectiveQuery,
+              propertyType: effectivePropertyType,
+              autoStart: true,
+            });
+            setAuthModalMode("signup");
+            setAuthModalSubtitle(
+              `Sign in or create a free account to continue generating (${FREE_LIMIT}/mo free).`,
+            );
+            setShowAuthModal(true);
+            return;
+          }
+          if (data.error === "pro_required" || data.error === "free_limit_exceeded") {
+            setShowProgress(false);
+            if (data.error === "pro_required") {
+              setProTierGenerationsUsed(FREE_PRO_TIER_LIMIT);
+              if (!user) syncAnonymousQuotaMirrors(generationsUsed, FREE_PRO_TIER_LIMIT);
+            } else {
+              setGenerationsUsed(FREE_LIMIT);
+              if (!user) syncAnonymousQuotaMirrors(FREE_LIMIT, proTierGenerationsUsed);
+            }
+            setPaywallReason(data.error === "pro_required" ? "pro_tier_limit" : "free_limit");
+            setShowPaywall(true);
+            track("paywall_shown", { reason: data.error, property_type: effectivePropertyType });
+            fireLoopsEvent("limit_reached", {
+              reason: data.error,
+              property_type: effectivePropertyType,
+            });
+            return;
+          }
+          throw new Error(typeof data.message === "string" ? data.message : String(data.error));
+        }
+
+        if (data?.propertyId) {
+          setPropertyId(data.propertyId);
+
+          // Vision+: the property row now exists, so photos have something to
+          // attach to. Fire-and-forget — never awaited, never blocks the listing.
+          if (isEliteUser && user && attachedPhotos.length > 0) {
+            const pendingPhotos = attachedPhotos;
+            setAttachedPhotos([]);
+            setPhotoTrayKey((k) => k + 1); // remount the tray => clears its state
+            void attachPhotos(data.propertyId as string, user.id, pendingPhotos);
+          }
+
+          if (!isProUser) {
+            setGenerationsUsed((prev) => prev + 1);
+            if (effectiveSelectedProTier) {
+              setProTierGenerationsUsed((prev) => prev + 1);
+            }
+          }
+        } else {
+          throw new Error("No property ID returned");
+        }
+      } catch (err) {
+        console.error("Error starting generation:", err);
+        setShowProgress(false);
+        const errorBody = await readFunctionInvokeErrorBody(err);
+        const errorCode = typeof errorBody?.error === "string" ? errorBody.error : null;
+
+        if (errorCode === "auth_required") {
+          savePendingDraft({
+            query: effectiveQuery,
+            propertyType: effectivePropertyType,
+            autoStart: true,
+          });
           setAuthModalMode("signup");
           setAuthModalSubtitle(
-            `Create a free account (no card required) for ${FREE_LIMIT} free monthly generations.`,
+            `Sign in or create a free account to continue generating (${FREE_LIMIT}/mo free).`,
           );
           setShowAuthModal(true);
           return;
         }
-        if (data.error === "pro_required" || data.error === "free_limit_exceeded") {
-          setShowProgress(false);
-          setPaywallReason(data.error === "pro_required" ? "pro_tier_limit" : "free_limit");
+
+        if (errorCode === "pro_required" || errorCode === "free_limit_exceeded") {
+          if (errorCode === "pro_required") {
+            setProTierGenerationsUsed(FREE_PRO_TIER_LIMIT);
+            if (!user) syncAnonymousQuotaMirrors(generationsUsed, FREE_PRO_TIER_LIMIT);
+          } else {
+            setGenerationsUsed(FREE_LIMIT);
+            if (!user) syncAnonymousQuotaMirrors(FREE_LIMIT, proTierGenerationsUsed);
+          }
+          setPaywallReason(errorCode === "pro_required" ? "pro_tier_limit" : "free_limit");
           setShowPaywall(true);
-          track("paywall_shown", { reason: data.error, property_type: propertyType });
-          fireLoopsEvent("limit_reached", { reason: data.error, property_type: propertyType });
+          track("paywall_shown", { reason: errorCode, property_type: effectivePropertyType });
           return;
         }
-        throw new Error(typeof data.message === "string" ? data.message : String(data.error));
-      }
 
-      if (data?.propertyId) {
-        setPropertyId(data.propertyId);
-
-        // Vision+: the property row now exists, so photos have something to
-        // attach to. Fire-and-forget — never awaited, never blocks the listing.
-        if (isEliteUser && user && attachedPhotos.length > 0) {
-          const pendingPhotos = attachedPhotos;
-          setAttachedPhotos([]);
-          setPhotoTrayKey((k) => k + 1); // remount the tray => clears its state
-          void attachPhotos(data.propertyId as string, user.id, pendingPhotos);
+        const description =
+          typeof errorBody?.message === "string" && errorBody.message
+            ? errorBody.message
+            : typeof errorBody?.error === "string" && errorBody.error
+              ? errorBody.error
+              : await describeFunctionInvokeError(err);
+        sonnerToast.error("Failed to start generation", {
+          description,
+        });
+      } finally {
+        isGeneratingRef.current = false;
+        if (anonymousTurnstileRequired) {
+          resetTurnstileWidget();
         }
-
-        if (!isProUser) {
-          setGenerationsUsed((prev) => prev + 1);
-          if (selectedProTier) {
-            setProTierGenerationsUsed((prev) => prev + 1);
-          }
-        }
-      } else {
-        throw new Error("No property ID returned");
       }
-    } catch (err) {
-      console.error("Error starting generation:", err);
-      setShowProgress(false);
-      const errorBody = await readFunctionInvokeErrorBody(err);
-      const errorCode = typeof errorBody?.error === "string" ? errorBody.error : null;
+    },
+    [
+      query,
+      propertyType,
+      isProUser,
+      proTierGenerationsUsed,
+      generationsUsed,
+      anonymousTurnstileRequired,
+      turnstileError,
+      turnstileToken,
+      user,
+      outputs,
+      isEliteUser,
+      attachedPhotos,
+      attachPhotos,
+      fireLoopsEvent,
+      resetTurnstileWidget,
+    ],
+  );
 
-      if (errorCode === "auth_required") {
-        setAuthModalMode("signup");
-        setAuthModalSubtitle(
-          `Create a free account (no card required) for ${FREE_LIMIT} free monthly generations.`,
-        );
-        setShowAuthModal(true);
-        return;
-      }
-
-      if (errorCode === "pro_required" || errorCode === "free_limit_exceeded") {
-        setPaywallReason(errorCode === "pro_required" ? "pro_tier_limit" : "free_limit");
-        setShowPaywall(true);
-        track("paywall_shown", { reason: errorCode, property_type: propertyType });
-        return;
-      }
-
-      const description =
-        typeof errorBody?.message === "string" && errorBody.message
-          ? errorBody.message
-          : typeof errorBody?.error === "string" && errorBody.error
-            ? errorBody.error
-            : await describeFunctionInvokeError(err);
-      sonnerToast.error("Failed to start generation", {
-        description,
-      });
-    } finally {
-      isGeneratingRef.current = false;
-    }
+  const handleGenerate = () => {
+    void runGeneration();
   };
+
+  // Post-auth continuation:
+  // - If plg_pending_checkout exists (30-min TTL) and user isn't already on that tier, invoke create-checkout & redirect.
+  // - Else if plg_pending_draft exists (30-min TTL), restore query/propertyType and auto-start if autoStart === true.
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    if (!user) {
+      pendingCheckoutTriggeredRef.current = false;
+      pendingDraftTriggeredRef.current = false;
+      return;
+    }
+    if (authLoading || planLoading) return;
+
+    const pendingCheckout = consumePendingCheckout();
+    if (pendingCheckout) {
+      const pendingDraft = consumePendingDraft();
+      if (pendingDraft) {
+        setQuery(pendingDraft.query);
+        setPropertyType(pendingDraft.propertyType as PropertyType);
+      }
+
+      const alreadyOnTier =
+        (pendingCheckout.plan === "pro" && isProUser) ||
+        (pendingCheckout.plan === "elite" && isEliteUser);
+
+      if (!alreadyOnTier && !pendingCheckoutTriggeredRef.current) {
+        pendingCheckoutTriggeredRef.current = true;
+        (async () => {
+          try {
+            const { data, error } = await supabase.functions.invoke("create-checkout", {
+              body: { plan: pendingCheckout.plan, interval: pendingCheckout.interval },
+            });
+            if (error) throw error;
+            if (data?.url) {
+              window.location.href = data.url;
+            } else {
+              throw new Error("No checkout URL returned");
+            }
+          } catch (err) {
+            console.error("Post-auth checkout error:", err);
+            sonnerToast.error("Failed to start checkout");
+          }
+        })();
+      }
+      return;
+    }
+
+    const pendingDraft = consumePendingDraft();
+    if (pendingDraft) {
+      setQuery(pendingDraft.query);
+      setPropertyType(pendingDraft.propertyType as PropertyType);
+      if (pendingDraft.autoStart && !pendingDraftTriggeredRef.current) {
+        pendingDraftTriggeredRef.current = true;
+        void runGeneration({
+          query: pendingDraft.query,
+          propertyType: pendingDraft.propertyType as PropertyType,
+        });
+      }
+    }
+  }, [user, authLoading, planLoading, isProUser, isEliteUser, runGeneration]);
 
   const handleCancelProgress = () => {
     stopPolling();
@@ -504,17 +708,21 @@ export default function RetroGenerator() {
   };
 
   const onCopy = (text: string, tabKey?: string) => {
-    navigator.clipboard.writeText(text);
+    try {
+      navigator.clipboard?.writeText?.(text);
+    } catch {
+      /* ignore clipboard error */
+    }
     sonnerToast.success("Copied!", { description: "Text copied to clipboard" });
-    track("copy_clicked", { tab: tabKey ?? "unknown", property_id: propertyId });
+    track("copy_clicked", { tab: tabKey ?? "unknown", property_id: activePropertyId });
   };
 
   const onCopyAll = () => {
     if (!outputs) return;
-    const copies = activeEditedCopiesRef.current;
-    const mlsText = copies.mls || (typeof outputs.mls === "string" ? outputs.mls : "");
-    const socialText = copies.social || (typeof outputs.social === "string" ? outputs.social : "");
-    const emailText = copies.email || (typeof outputs.email === "string" ? outputs.email : "");
+    const edited = activeEditedCopiesRef.current;
+    const mlsText = edited.mls || (typeof outputs.mls === "string" ? outputs.mls : "");
+    const socialText = edited.social || (typeof outputs.social === "string" ? outputs.social : "");
+    const emailText = edited.email || (typeof outputs.email === "string" ? outputs.email : "");
     const allText = `MLS Description:\n${mlsText}\n\nSocial Post:\n${socialText}\n\nEmail:\n${emailText}`;
     onCopy(allText, "all");
   };
@@ -524,17 +732,103 @@ export default function RetroGenerator() {
     const filename = buildExportFilename(query, tabLabel);
     downloadTextFile(filename, text);
     sonnerToast.success("Downloaded!", { description: `Saved as ${filename}.txt` });
-    track("download_clicked", { tab: tabKey ?? "unknown", property_id: propertyId });
+    track("download_clicked", { tab: tabKey ?? "unknown", property_id: activePropertyId });
   };
 
   const onDownloadAll = () => {
     if (!outputs) return;
-    const copies = activeEditedCopiesRef.current;
-    const mlsText = copies.mls || (typeof outputs.mls === "string" ? outputs.mls : "");
-    const socialText = copies.social || (typeof outputs.social === "string" ? outputs.social : "");
-    const emailText = copies.email || (typeof outputs.email === "string" ? outputs.email : "");
+    const edited = activeEditedCopiesRef.current;
+    const mlsText = edited.mls || (typeof outputs.mls === "string" ? outputs.mls : "");
+    const socialText = edited.social || (typeof outputs.social === "string" ? outputs.social : "");
+    const emailText = edited.email || (typeof outputs.email === "string" ? outputs.email : "");
     const allText = `MLS Description:\n${mlsText}\n\nSocial Post:\n${socialText}\n\nEmail:\n${emailText}`;
     onDownload(allText, "all", "all");
+  };
+
+  const handleEmailCopy = async () => {
+    if (!outputs) return;
+    const edited = activeEditedCopiesRef.current;
+    const mlsText = edited.mls || (typeof outputs.mls === "string" ? outputs.mls : "");
+    const socialText = edited.social || (typeof outputs.social === "string" ? outputs.social : "");
+    const emailText = edited.email || (typeof outputs.email === "string" ? outputs.email : "");
+    const addressLabel = activeProperty?.address || query || "Property Listing";
+
+    const fullText = `Listing Copy for ${addressLabel}\n\nMLS Description:\n${mlsText}\n\nSocial Post:\n${socialText}\n\nEmail:\n${emailText}`;
+
+    try {
+      await navigator.clipboard?.writeText?.(fullText);
+    } catch {
+      /* ignore clipboard failures */
+    }
+
+    const stripLoneSurrogates = (input: string): string => {
+      let out = "";
+      for (let i = 0; i < input.length; i++) {
+        const code = input.charCodeAt(i);
+        if (code >= 0xd800 && code <= 0xdbff) {
+          const next = input.charCodeAt(i + 1);
+          if (next >= 0xdc00 && next <= 0xdfff) {
+            out += input[i] + input[i + 1];
+            i++;
+          }
+        } else if (code < 0xdc00 || code > 0xdfff) {
+          out += input[i];
+        }
+      }
+      return out;
+    };
+
+    const maxBodyCodePoints = 1800;
+    const cleanFullText = stripLoneSurrogates(fullText);
+    const codePoints = Array.from(cleanFullText);
+    const bodyText =
+      codePoints.length > maxBodyCodePoints
+        ? `${codePoints.slice(0, maxBodyCodePoints).join("")}\n\n[Truncated for email link — full copy copied to clipboard]`
+        : cleanFullText;
+
+    const subject = stripLoneSurrogates(`Listing Copy: ${addressLabel}`);
+    try {
+      const mailtoUrl = `mailto:?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(bodyText)}`;
+      window.location.href = mailtoUrl;
+      sonnerToast.success("Email draft opened", {
+        description: "Full listing copy also copied to your clipboard.",
+      });
+    } catch {
+      sonnerToast.success("Listing copy copied to clipboard!", {
+        description: "Paste it directly into your email client.",
+      });
+    }
+  };
+
+  const handleOpenSavedRun = (run: AnonymousRunRecord) => {
+    stopPolling();
+    setPropertyId(null);
+    setViewedRun(run);
+    setShowMismatchWarning(false);
+    setQuery(run.address);
+    if (run.propertyType) {
+      setPropertyType(run.propertyType as PropertyType);
+    }
+    const runOutputs: Partial<Record<OutputTabKey, ReactNode>> = {
+      mls: run.copies.mls,
+      social: run.copies.social,
+      email: run.copies.email,
+    };
+    if (run.enrichmentData || run.property) {
+      runOutputs.research = (
+        <ResearchDossier
+          enrichmentData={run.enrichmentData || {}}
+          property={run.property}
+          isProUser={isProUser}
+          brandSignature={brandSignature}
+          onUpgradeIntent={() => {
+            setPaywallReason("upgrade_intent");
+            setShowPaywall(true);
+          }}
+        />
+      );
+    }
+    setOutputs(runOutputs);
   };
   const handleAuth = async (email: string, password: string, mode: "signin" | "signup") => {
     if (mode === "signin") return signIn(email, password);
@@ -693,17 +987,53 @@ export default function RetroGenerator() {
               isProUser={isProUser}
             />
 
+            {anonymousTurnstileRequired && (
+              <div className="flex flex-col items-center gap-2">
+                <TurnstileWidget
+                  key={turnstileWidgetKey}
+                  siteKey={TURNSTILE_SITE_KEY!}
+                  appearance="interaction-only"
+                  size="normal"
+                  onVerify={(token) => {
+                    setTurnstileToken(token);
+                    setTurnstileError(false);
+                    setTurnstilePendingNotice(false);
+                  }}
+                  onExpire={() => setTurnstileToken(null)}
+                  onError={() => {
+                    setTurnstileError(true);
+                    setTurnstileToken(null);
+                    setTurnstilePendingNotice(false);
+                  }}
+                />
+                {turnstileError ? (
+                  <div className="win95-inset bg-[#ffffe1] text-black px-3 py-2 text-win95-11 flex flex-wrap items-center justify-between gap-2 w-full">
+                    <span>
+                      Security check couldn&apos;t load — please disable adblockers or refresh to
+                      try again.
+                    </span>
+                    <RetroButton onClick={resetTurnstileWidget}>Retry security check</RetroButton>
+                  </div>
+                ) : (
+                  turnstilePendingNotice &&
+                  !turnstileToken && (
+                    <div className="text-win95-11 text-muted-foreground">
+                      Completing security check...
+                    </div>
+                  )
+                )}
+              </div>
+            )}
+
             <div className="flex gap-3 text-win95-11 justify-center text-muted-foreground flex-wrap items-center">
               <span>fha trained</span>
               <span>real property research</span>
               <span>
                 {isProUser
                   ? "unlimited generations"
-                  : user
-                    ? `${generationsLeft} of ${FREE_LIMIT} free left this month · 7-day Pro trial available`
-                    : `${FREE_LIMIT} free/mo with free account (no card) · 7-day Pro trial`}
+                  : `${generationsLeft} of ${FREE_LIMIT} free left this month · 7-day Pro trial available`}
               </span>
-              {user && !isProUser && selectedProTier && (
+              {!isProUser && selectedProTier && (
                 <span>{proTierGenerationsLeft} Pro-tier sample left</span>
               )}
             </div>
@@ -738,7 +1068,7 @@ export default function RetroGenerator() {
 
         {outputs && (
           <div className="w-full max-w-3xl space-y-2">
-            {propertyId && (
+            {activePropertyId && (
               <div className="win95-window">
                 <div
                   className="win95-titlebar"
@@ -749,14 +1079,14 @@ export default function RetroGenerator() {
                 <div className="p-3 flex flex-col sm:flex-row items-start sm:items-center gap-2">
                   <span className="win95-inset bg-input px-2 py-1 text-win95-11 flex-1 truncate select-all cursor-text font-mono">
                     {typeof window !== "undefined"
-                      ? `${window.location.origin}/listing/${propertyId}`
+                      ? `${window.location.origin}/listing/${activePropertyId}`
                       : ""}
                   </span>
                   <div className="flex gap-2 shrink-0 flex-wrap">
                     <RetroButton
                       onClick={() => {
-                        navigator.clipboard.writeText(
-                          `${window.location.origin}/listing/${propertyId}`,
+                        navigator.clipboard?.writeText?.(
+                          `${window.location.origin}/listing/${activePropertyId}`,
                         );
                         sonnerToast.success("Link copied!", { description: "Send this to anyone" });
                       }}
@@ -769,7 +1099,7 @@ export default function RetroGenerator() {
                           `Just generated listing copy in 15 seconds with PLG`,
                         );
                         const url = encodeURIComponent(
-                          `${window.location.origin}/listing/${propertyId}`,
+                          `${window.location.origin}/listing/${activePropertyId}`,
                         );
                         window.open(
                           `https://twitter.com/intent/tweet?text=${text}&url=${url}`,
@@ -783,7 +1113,7 @@ export default function RetroGenerator() {
                     <RetroButton
                       onClick={() => {
                         const url = encodeURIComponent(
-                          `${window.location.origin}/listing/${propertyId}`,
+                          `${window.location.origin}/listing/${activePropertyId}`,
                         );
                         window.open(
                           `https://www.linkedin.com/sharing/share-offsite/?url=${url}`,
@@ -800,7 +1130,7 @@ export default function RetroGenerator() {
             )}
             <OutputTabsWindow
               outputs={outputs}
-              propertyAddress={property?.address || query}
+              propertyAddress={activeProperty?.address || query}
               isProUser={isProUser}
               onCopiesChange={(updatedCopies) => {
                 activeEditedCopiesRef.current = updatedCopies;
@@ -810,7 +1140,10 @@ export default function RetroGenerator() {
                   type="button"
                   className="win95-control-btn"
                   aria-label="Close results"
-                  onClick={() => setOutputs(null)}
+                  onClick={() => {
+                    setOutputs(null);
+                    setViewedRun(null);
+                  }}
                 >
                   x
                 </button>
@@ -839,11 +1172,11 @@ export default function RetroGenerator() {
                   )}
                   <RetroButton onClick={onCopyAll}>copy all</RetroButton>
                   <RetroButton onClick={onDownloadAll}>download all</RetroButton>
-                  {propertyId && (
+                  {activePropertyId && (
                     <RetroButton
                       onClick={() => {
-                        navigator.clipboard.writeText(
-                          `${window.location.origin}/listing/${propertyId}`,
+                        navigator.clipboard?.writeText?.(
+                          `${window.location.origin}/listing/${activePropertyId}`,
                         );
                         sonnerToast.success("Link copied!", {
                           description: "Share this listing with anyone",
@@ -856,13 +1189,51 @@ export default function RetroGenerator() {
                   <RetroButton
                     variant="primary"
                     onClick={handleGenerate}
-                    disabled={generateDisabled || (!isProUser && !!user && generationsLeft <= 0)}
+                    disabled={generateDisabled}
                   >
                     regenerate ({generationCountLabel})
                   </RetroButton>
                 </div>
               )}
             />
+
+            {!user && (
+              <div className="win95-window">
+                <div className="win95-titlebar">
+                  <span className="font-bold text-win95-12 pl-1">
+                    Save Across Devices or Email a Copy
+                  </span>
+                </div>
+                <div className="p-3 bg-card flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <p className="text-win95-11 text-muted-foreground">
+                    Saved in this browser. Sign in to sync listings across devices, or email
+                    yourself a copy.
+                  </p>
+                  <div className="flex gap-2 shrink-0 flex-wrap">
+                    <RetroButton
+                      variant="primary"
+                      onClick={() => {
+                        if (query.trim()) {
+                          savePendingDraft({
+                            query,
+                            propertyType,
+                            autoStart: false,
+                          });
+                        }
+                        setAuthModalMode("signin");
+                        setAuthModalSubtitle(
+                          "Sign in or create an account to save listings across devices.",
+                        );
+                        setShowAuthModal(true);
+                      }}
+                    >
+                      Sign in to Save
+                    </RetroButton>
+                    <RetroButton onClick={() => void handleEmailCopy()}>Email Copy</RetroButton>
+                  </div>
+                </div>
+              </div>
+            )}
           </div>
         )}
 
@@ -883,13 +1254,20 @@ export default function RetroGenerator() {
             isSignedIn={!!user}
             activePromoCode={activePromoCode}
             onClose={() => setShowPaywall(false)}
-            onSignIn={() => {
-              if (typeof window !== "undefined") {
-                window.sessionStorage.setItem(PENDING_TRIAL_STORAGE_KEY, "1");
+            onSignIn={(interval) => {
+              if (interval) {
+                savePendingCheckout({ plan: "pro", interval });
+              }
+              if (query.trim()) {
+                savePendingDraft({ query, propertyType, autoStart: false });
               }
               setShowPaywall(false);
               setAuthModalMode("signin");
-              setAuthModalSubtitle(undefined);
+              setAuthModalSubtitle(
+                interval
+                  ? "Sign in or create an account to continue straight to your 7-day Pro trial checkout."
+                  : undefined,
+              );
               setShowAuthModal(true);
             }}
           />
@@ -939,11 +1317,55 @@ export default function RetroGenerator() {
           </div>
         )}
 
-        {/* Authenticated users see their listing history; anonymous see landing content */}
+        {/* Authenticated users see their listing history; anonymous see browser runs & landing content */}
         {user && !authLoading ? (
           <ListingHistory key={historyKey} userId={user.id} isProUser={isProUser} />
         ) : (
           <>
+            {!authLoading && anonymousRuns.length > 0 && (
+              <div className="w-full max-w-3xl">
+                <RetroWindow title="Recent Runs (This Browser)" showControls={false}>
+                  <div className="space-y-1">
+                    <div className="flex gap-2 px-2 py-1 text-win95-11 font-bold text-muted-foreground border-b border-[var(--win95-gray-dark)]">
+                      <span className="flex-1">Address</span>
+                      <span className="w-16 text-center">Type</span>
+                      <span className="w-24 text-right">Date</span>
+                    </div>
+                    {anonymousRuns.map((run) => {
+                      const isSelected = activePropertyId === run.propertyId;
+                      let dateLabel = "";
+                      try {
+                        dateLabel = new Date(run.createdAt).toLocaleDateString("en-US", {
+                          month: "short",
+                          day: "numeric",
+                          year: "numeric",
+                        });
+                      } catch {
+                        dateLabel = "";
+                      }
+                      return (
+                        <button
+                          key={run.propertyId}
+                          type="button"
+                          onClick={() => handleOpenSavedRun(run)}
+                          className={`w-full flex gap-2 px-2 py-1.5 text-left cursor-pointer text-win95-12 ${
+                            isSelected
+                              ? "bg-[color:var(--win95-blue)] text-white"
+                              : "hover:bg-[color:var(--win95-blue)] hover:text-white"
+                          }`}
+                        >
+                          <span className="flex-1 truncate">{run.address}</span>
+                          <span className="w-16 text-center font-bold uppercase">
+                            {run.propertyType || "SFR"}
+                          </span>
+                          <span className="w-24 text-right">{dateLabel}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </RetroWindow>
+              </div>
+            )}
             <HowItWorks />
           </>
         )}
@@ -1030,7 +1452,7 @@ function PropertyTypeToggle({
                   : proTierUsed
                     ? "0 Pro-tier samples left this month — start 7-day Pro trial to unlock"
                     : "Pro tier: 1 free sample/mo, unlimited on Pro"
-                : "Free tier (5/mo with free account)"
+                : "Free tryout (5/mo, no account required)"
             }
             className={`px-2 py-1 text-win95-11 font-bold cursor-pointer relative group ${
               isActive ? "win95-pressed bg-input" : "win95-raised bg-card"
@@ -1053,7 +1475,7 @@ function PropertyTypeToggle({
             <div className="absolute bottom-full mb-1 left-1/2 -translate-x-1/2 hidden group-hover:block z-50 bg-[#ffffe1] text-black border border-black p-1 text-[10px] whitespace-nowrap shadow-sm font-normal pointer-events-none">
               <span className="font-bold">{opt.fullName}</span>
               <span className="text-[9px] text-slate-500 block">
-                {isProTier ? "Pro Tier (1 free/mo)" : "Free Tier"}
+                {isProTier ? "Pro Tier (1 free/mo)" : "Free Tryout (5/mo)"}
               </span>
             </div>
           </button>
@@ -1072,7 +1494,7 @@ function Win95PaywallModal({
 }: {
   reason: PaywallReason;
   onClose: () => void;
-  onSignIn: () => void;
+  onSignIn: (interval?: "month" | "year") => void;
   isSignedIn: boolean;
   activePromoCode?: string | null;
 }) {
@@ -1080,14 +1502,14 @@ function Win95PaywallModal({
 
   const handleCheckout = async (interval: "month" | "year") => {
     if (!isSignedIn) {
-      onSignIn();
+      onSignIn(interval);
       return;
     }
     track("checkout_started", { interval });
     setLoading(interval);
     try {
       const { data, error } = await supabase.functions.invoke("create-checkout", {
-        body: { interval },
+        body: { plan: "pro", interval },
       });
       if (error) throw error;
       if (data?.url) {
@@ -1129,7 +1551,7 @@ function Win95PaywallModal({
           {upgradeIntent ? (
             <>
               <p className="text-win95-12 mb-2">
-                Ready to unlock unlimited listing copy, Research+ dossiers, and official FHA
+                Ready to unlock unlimited listing copy, Research+ dossiers, and unbranded FHA
                 certificates?
               </p>
               <p className="text-win95-11 text-muted-foreground mb-3">
@@ -1143,9 +1565,9 @@ function Win95PaywallModal({
                 You&apos;ve used your included Pro-tier property sample this month.
               </p>
               <p className="text-win95-11 text-muted-foreground mb-3">
-                Free accounts include 1 Pro-tier property generation per month. Start a 7-day free
-                Pro trial (card required) for unlimited MF, STR, MTR, LTR, Estate, Luxury,
-                Commercial, and Lease generations.
+                Free tryouts include 1 Pro-tier property sample per month. Start a 7-day free Pro
+                trial (card required) for unlimited MF, STR, MTR, LTR, Estate, Luxury, Commercial,
+                and Lease generations.
               </p>
             </>
           ) : (
@@ -1165,8 +1587,8 @@ function Win95PaywallModal({
             <ul className="text-win95-11 space-y-1">
               <li>* Unlimited generations across all 11 property types</li>
               <li>* Research+ property &amp; neighborhood intelligence</li>
-              <li>* Official FHA compliance certificates (PDF)</li>
-              <li>* Listing history &amp; portfolio</li>
+              <li>* Unbranded &amp; custom-brokerage FHA compliance PDFs</li>
+              <li>* Cloud listing history &amp; portfolio</li>
               <li>* Connect PLG to Claude via MCP</li>
             </ul>
           </div>
@@ -1217,7 +1639,7 @@ function Win95PaywallModal({
             {!isSignedIn ? (
               <button
                 className="text-win95-11 underline cursor-pointer bg-transparent border-none text-muted-foreground"
-                onClick={onSignIn}
+                onClick={() => onSignIn()}
               >
                 Sign in / create account
               </button>
@@ -1244,7 +1666,7 @@ function HowItWorks() {
     {
       n: "2.",
       title: "Pick property type",
-      body: "SFR, FSBO, and ROW are free-tier. One Pro-tier sample is included each month; Pro unlocks unlimited MF, STR, MTR, LTR, Estate, Luxury, Commercial, and Lease.",
+      body: "SFR, FSBO, and ROW include 5 free monthly runs. One Pro-tier sample is included each month; Pro unlocks unlimited MF, STR, MTR, LTR, Estate, Luxury, Commercial, and Lease.",
     },
     {
       n: "3.",
@@ -1254,7 +1676,7 @@ function HowItWorks() {
     {
       n: "4.",
       title: "Try 5 free/mo, then 7-day Pro trial",
-      body: "Create a free account (no card) for 5 monthly generations + 1 Pro-tier sample. When you need more, start a 7-day free Pro trial.",
+      body: "No account or card required — try 5 monthly generations + 1 Pro-tier sample right here. Sign in anytime to sync across devices, or start a 7-day free Pro trial.",
     },
   ];
   return (

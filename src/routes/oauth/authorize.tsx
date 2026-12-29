@@ -214,7 +214,7 @@ function OAuthAuthorizePage() {
           <p className="text-win95-11 text-slate-700">
             Connecting PLG to AI agents (Claude and other MCP clients) so they can generate and
             check listing copy directly is a Pro/Elite feature. Your account (
-            <span className="font-bold">{user.email}</span>) is currently on the Free plan.
+            <span className="font-bold">{user.email}</span>) does not have an active paid plan.
           </p>
           <Link to="/pricing">
             <RetroButton variant="primary">Upgrade to Pro</RetroButton>

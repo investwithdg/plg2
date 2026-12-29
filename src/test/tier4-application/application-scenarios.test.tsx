@@ -40,7 +40,7 @@ vi.mock("sonner", () => ({
   toast: { error: vi.fn(), success: vi.fn() },
 }));
 
-const FREE_LIMIT = 10;
+const FREE_LIMIT = 5;
 const STORAGE_KEY = "plg_generations_used";
 
 describe("Tier 4: Real-World Application Scenarios", () => {
@@ -68,7 +68,7 @@ describe("Tier 4: Real-World Application Scenarios", () => {
     // 1. Initial anonymous quota state
     let generationsUsed = Number(storage.getItem(STORAGE_KEY) || 0);
     expect(generationsUsed).toBe(0);
-    expect(FREE_LIMIT - generationsUsed).toBe(10);
+    expect(FREE_LIMIT - generationsUsed).toBe(5);
 
     // 2. Client initiates generation request to receive-property
     const requestPayload = {
@@ -111,10 +111,10 @@ describe("Tier 4: Real-World Application Scenarios", () => {
     // 5. Verification: Quota decremented, outputs populated
     expect(storage.getItem(STORAGE_KEY)).toBe("1");
     const generationsRemaining = Math.max(0, FREE_LIMIT - Number(storage.getItem(STORAGE_KEY)));
-    expect(generationsRemaining).toBe(9);
+    expect(generationsRemaining).toBe(4);
 
     const countLabel = `${generationsRemaining} left`;
-    expect(countLabel).toBe("9 left");
+    expect(countLabel).toBe("4 left");
 
     // Copy generations are ready for user inspection
     expect(mockCopyGenerations.length).toBe(3);
@@ -271,23 +271,23 @@ describe("Tier 4: Real-World Application Scenarios", () => {
     const printMock = setupWindowPrintMock("success");
     const onUpgradeIntent = vi.fn();
 
-    // ── Phase 1: Anonymous generation until quota exhausted (10/10) ──
+    // ── Phase 1: Anonymous generation until quota exhausted (5/5) ──
     for (let i = 1; i <= FREE_LIMIT; i++) {
       storage.setItem(STORAGE_KEY, String(i));
     }
-    expect(storage.getItem(STORAGE_KEY)).toBe("10");
+    expect(storage.getItem(STORAGE_KEY)).toBe("5");
 
     const generationsLeft = Math.max(0, FREE_LIMIT - Number(storage.getItem(STORAGE_KEY)));
     expect(generationsLeft).toBe(0);
 
-    // 11th generation request blocked by server logic
+    // 6th generation request blocked by server logic
     const gateCheck = (count: number, isPro: boolean) => {
       if (isPro) return { allowed: true };
       if (count >= FREE_LIMIT) return { allowed: false, error: "free_limit_exceeded" };
       return { allowed: true };
     };
 
-    expect(gateCheck(10, false)).toEqual({
+    expect(gateCheck(5, false)).toEqual({
       allowed: false,
       error: "free_limit_exceeded",
     });
@@ -299,12 +299,12 @@ describe("Tier 4: Real-World Application Scenarios", () => {
     const isProUser = effectivePlan === "pro";
 
     // Quota restriction lifted immediately
-    expect(gateCheck(10, isProUser)).toEqual({ allowed: true });
+    expect(gateCheck(5, isProUser)).toEqual({ allowed: true });
     const quotaLabel = isProUser ? "unlimited" : `${generationsLeft} left`;
     expect(quotaLabel).toBe("unlimited");
 
     // ── Phase 3: Pro user generates property & views unredacted research dossier ──
-    const { rerender } = render(
+    const { container, rerender } = render(
       React.createElement(ResearchDossier, {
         property: mockViolationsProperty,
         enrichmentData: mockEnrichmentData,
@@ -319,7 +319,7 @@ describe("Tier 4: Real-World Application Scenarios", () => {
     expect(screen.getByText(/\$540,000/i)).toBeInTheDocument();
     expect(screen.getByText(/Springfield Elementary/i)).toBeInTheDocument();
 
-    // ── Phase 4: Pro user opens and prints official signed certificate ──
+    // ── Phase 4: Pro user opens and prints unbranded official signed certificate ──
     rerender(
       React.createElement(FhaComplianceCertificateModal, {
         isOpen: true,
@@ -331,8 +331,10 @@ describe("Tier 4: Real-World Application Scenarios", () => {
       }),
     );
 
-    // Unwatermarked certificate determination
-    expect(screen.queryByText(/SAMPLE PREVIEW/i)).not.toBeInTheDocument();
+    // Unbranded certificate determination
+    expect(container.querySelector("#fha-certificate-sheet")?.textContent).not.toMatch(
+      /PropertyListingGenerator\.com/i,
+    );
     expect(screen.getByText(/70% COMPLIANT/i)).toBeInTheDocument();
 
     const printBtn = screen.getByRole("button", { name: /Print \/ Save as PDF/i });
