@@ -45,7 +45,7 @@ const FEATURES = [
   },
   {
     feature: "Property types",
-    plg: "All 11 types (SFR, MF, STR, Commercial, etc.)",
+    plg: "SFR/FSBO/ROW free; 1 Pro-tier sample/mo included",
     rival: "Generic residential only",
   },
   {
@@ -74,8 +74,8 @@ const FEATURES = [
     rival: "General-purpose AI wrapper",
   },
   {
-    feature: "Free trial",
-    plg: "7-day free Pro trial (card required)",
+    feature: "Free tier & trial",
+    plg: "5 free/mo + 1 Pro-tier sample + 7-day Pro trial",
     rival: "Varies (often limited)",
   },
   {
@@ -203,7 +203,7 @@ function VsListingAI() {
                   type="button"
                   className="win95-raised px-4 py-1 text-win95-12 font-bold cursor-pointer active:win95-pressed"
                 >
-                  Start 7-Day Free Trial
+                  Try PLG Free
                 </button>
               </Link>
               <Link to="/compare">

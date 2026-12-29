@@ -23,12 +23,19 @@ import { useGoogleAutocomplete } from "@/hooks/useGoogleAutocomplete";
 type PropertyType =
   "sfr" | "mf" | "str" | "mtr" | "ltr" | "fsbo" | "estate" | "lux" | "commercial" | "lease" | "row";
 
-type PaywallReason = "trial_required" | "upgrade_intent";
+type PaywallReason = "free_limit" | "pro_tier_limit" | "upgrade_intent";
 
 /** Vision+ background photo pipeline state (Elite only). */
 type PhotoEnhancementStatus = "idle" | "uploading" | "analyzing" | "complete" | "error";
 
+const FREE_LIMIT = 5;
+const FREE_PRO_TIER_LIMIT = 1;
+const FREE_WINDOW_DAYS = 30;
+const FREE_PROPERTY_TYPES: PropertyType[] = ["sfr", "fsbo", "row"];
 const PENDING_TRIAL_STORAGE_KEY = "plg_pending_pro_trial";
+const PENDING_DRAFT_STORAGE_KEY = "plg_pending_draft";
+
+const isProTierPropertyType = (type: PropertyType) => !FREE_PROPERTY_TYPES.includes(type);
 
 async function readFunctionInvokeErrorBody(
   error: unknown,
@@ -59,9 +66,13 @@ export default function RetroGenerator() {
   const [showPredictions, setShowPredictions] = useState(false);
   const [focusedPredictionIdx, setFocusedPredictionIdx] = useState(-1);
   const [showPaywall, setShowPaywall] = useState(false);
-  const [paywallReason, setPaywallReason] = useState<PaywallReason>("trial_required");
+  const [paywallReason, setPaywallReason] = useState<PaywallReason>("free_limit");
   const [activePromoCode, setActivePromoCode] = useState<string | null>(null);
   const [showAuthModal, setShowAuthModal] = useState(false);
+  const [authModalMode, setAuthModalMode] = useState<"signin" | "signup">("signin");
+  const [authModalSubtitle, setAuthModalSubtitle] = useState<string | undefined>(undefined);
+  const [generationsUsed, setGenerationsUsed] = useState<number>(0);
+  const [proTierGenerationsUsed, setProTierGenerationsUsed] = useState<number>(0);
   const [outputs, setOutputs] = useState<Partial<Record<OutputTabKey, ReactNode>> | null>(null);
   const [historyKey, setHistoryKey] = useState(0);
   const [portalLoading, setPortalLoading] = useState(false);
@@ -74,16 +85,73 @@ export default function RetroGenerator() {
   // this stays a clean upsell surface rather than a locked/disabled control.
   const isEliteUser = plan === "elite" && !!user;
 
-  // Reopen the Pro 7-day trial modal automatically after signing in from the paywall flow.
+  // Sync signed-in free-account monthly generation usage (total + Pro-tier sample) from Supabase.
+  useEffect(() => {
+    if (!user) {
+      setGenerationsUsed(0);
+      setProTierGenerationsUsed(0);
+      return;
+    }
+    if (isProUser) return;
+    let cancelled = false;
+
+    (async () => {
+      const sinceWindow = new Date(Date.now() - FREE_WINDOW_DAYS * 86400_000).toISOString();
+      const [totalRes, proTierRes] = await Promise.all([
+        supabase
+          .from("properties")
+          .select("id", { count: "exact", head: true })
+          .eq("user_id", user.id)
+          .neq("status", "error")
+          .gte("created_at", sinceWindow),
+        supabase
+          .from("properties")
+          .select("id", { count: "exact", head: true })
+          .not("property_type", "in", `(${FREE_PROPERTY_TYPES.join(",")})`)
+          .eq("user_id", user.id)
+          .neq("status", "error")
+          .gte("created_at", sinceWindow),
+      ]);
+
+      if (!cancelled) {
+        if (!totalRes.error && totalRes.count !== null) {
+          setGenerationsUsed(totalRes.count);
+        }
+        if (!proTierRes.error && proTierRes.count !== null) {
+          setProTierGenerationsUsed(proTierRes.count);
+        }
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [user, isProUser]);
+
+  // Restore any draft input saved before an OAuth sign-in redirect, and reopen the
+  // Pro 7-day trial modal if the user signed in from the upgrade flow.
   useEffect(() => {
     if (typeof window === "undefined") return;
     if (authLoading || planLoading) return;
     if (!user) return;
+
+    const draftRaw = window.sessionStorage.getItem(PENDING_DRAFT_STORAGE_KEY);
+    if (draftRaw) {
+      window.sessionStorage.removeItem(PENDING_DRAFT_STORAGE_KEY);
+      try {
+        const draft = JSON.parse(draftRaw) as { query?: string; propertyType?: PropertyType };
+        if (draft.query) setQuery(draft.query);
+        if (draft.propertyType) setPropertyType(draft.propertyType);
+      } catch {
+        /* ignore malformed draft */
+      }
+    }
+
     const pending = window.sessionStorage.getItem(PENDING_TRIAL_STORAGE_KEY);
     if (!pending) return;
     window.sessionStorage.removeItem(PENDING_TRIAL_STORAGE_KEY);
     if (!isProUser) {
-      setPaywallReason("trial_required");
+      setPaywallReason("free_limit");
       setShowPaywall(true);
     }
   }, [user, authLoading, planLoading, isProUser]);
@@ -114,6 +182,10 @@ export default function RetroGenerator() {
     stopPolling,
   } = usePropertyPolling(propertyId);
 
+  const selectedProTier = isProTierPropertyType(propertyType);
+  const generationsLeft = Math.max(0, FREE_LIMIT - generationsUsed);
+  const proTierGenerationsLeft = Math.max(0, FREE_PRO_TIER_LIMIT - proTierGenerationsUsed);
+  const generationCountLabel = isProUser ? "unlimited" : `${generationsLeft} left`;
   const generateDisabled = showProgress || !query.trim() || authLoading || (!!user && planLoading);
 
   // --- Checkout success/cancel toast handling ---
@@ -133,7 +205,7 @@ export default function RetroGenerator() {
     } else if (params.get("upgrade") === "true") {
       const promo = params.get("promo");
       if (promo) setActivePromoCode(promo.toUpperCase());
-      setPaywallReason("trial_required");
+      setPaywallReason("upgrade_intent");
       setShowPaywall(true);
       window.history.replaceState({}, "", window.location.pathname);
     } else {
@@ -281,15 +353,37 @@ export default function RetroGenerator() {
     if (isGeneratingRef.current) return;
     if (!query.trim()) return;
 
-    // Interactive preview: visitors without an active/trialing Pro or Elite plan
-    // are guided directly into the sign-in + 7-day Pro trial modal.
-    if (!user || !isProUser) {
-      setPaywallReason("trial_required");
+    // Freemium gate 1: visitors must create/sign in to a free account (no card required)
+    // so every trial run captures verified user identity and listing data.
+    if (!user) {
+      if (typeof window !== "undefined") {
+        window.sessionStorage.setItem(
+          PENDING_DRAFT_STORAGE_KEY,
+          JSON.stringify({ query, propertyType }),
+        );
+      }
+      setAuthModalMode("signup");
+      setAuthModalSubtitle(
+        `Create a free account (no card required) for ${FREE_LIMIT} free monthly generations + 1 Pro-tier property sample.`,
+      );
+      setShowAuthModal(true);
+      track("auth_prompted_for_free_generation", { property_type: propertyType });
+      return;
+    }
+
+    // Freemium gate 2: signed-in free users hitting monthly cap or Pro-tier cap get the
+    // 7-day free Pro trial modal.
+    if (!isProUser && selectedProTier && proTierGenerationsUsed >= FREE_PRO_TIER_LIMIT) {
+      setPaywallReason("pro_tier_limit");
       setShowPaywall(true);
-      track("paywall_shown", {
-        reason: user ? "subscription_required" : "auth_required",
-        property_type: propertyType,
-      });
+      track("paywall_shown", { reason: "pro_tier_limit_local", property_type: propertyType });
+      return;
+    }
+
+    if (!isProUser && generationsUsed >= FREE_LIMIT) {
+      setPaywallReason("free_limit");
+      setShowPaywall(true);
+      track("paywall_shown", { reason: "free_limit_exceeded_local", property_type: propertyType });
       return;
     }
 
@@ -320,14 +414,18 @@ export default function RetroGenerator() {
       if (error) throw error;
 
       if (data?.error && !data?.propertyId) {
-        if (
-          data.error === "auth_required" ||
-          data.error === "subscription_required" ||
-          data.error === "pro_required" ||
-          data.error === "free_limit_exceeded"
-        ) {
+        if (data.error === "auth_required") {
           setShowProgress(false);
-          setPaywallReason("trial_required");
+          setAuthModalMode("signup");
+          setAuthModalSubtitle(
+            `Create a free account (no card required) for ${FREE_LIMIT} free monthly generations.`,
+          );
+          setShowAuthModal(true);
+          return;
+        }
+        if (data.error === "pro_required" || data.error === "free_limit_exceeded") {
+          setShowProgress(false);
+          setPaywallReason(data.error === "pro_required" ? "pro_tier_limit" : "free_limit");
           setShowPaywall(true);
           track("paywall_shown", { reason: data.error, property_type: propertyType });
           fireLoopsEvent("limit_reached", { reason: data.error, property_type: propertyType });
@@ -347,6 +445,13 @@ export default function RetroGenerator() {
           setPhotoTrayKey((k) => k + 1); // remount the tray => clears its state
           void attachPhotos(data.propertyId as string, user.id, pendingPhotos);
         }
+
+        if (!isProUser) {
+          setGenerationsUsed((prev) => prev + 1);
+          if (selectedProTier) {
+            setProTierGenerationsUsed((prev) => prev + 1);
+          }
+        }
       } else {
         throw new Error("No property ID returned");
       }
@@ -356,13 +461,17 @@ export default function RetroGenerator() {
       const errorBody = await readFunctionInvokeErrorBody(err);
       const errorCode = typeof errorBody?.error === "string" ? errorBody.error : null;
 
-      if (
-        errorCode === "auth_required" ||
-        errorCode === "subscription_required" ||
-        errorCode === "pro_required" ||
-        errorCode === "free_limit_exceeded"
-      ) {
-        setPaywallReason("trial_required");
+      if (errorCode === "auth_required") {
+        setAuthModalMode("signup");
+        setAuthModalSubtitle(
+          `Create a free account (no card required) for ${FREE_LIMIT} free monthly generations.`,
+        );
+        setShowAuthModal(true);
+        return;
+      }
+
+      if (errorCode === "pro_required" || errorCode === "free_limit_exceeded") {
+        setPaywallReason(errorCode === "pro_required" ? "pro_tier_limit" : "free_limit");
         setShowPaywall(true);
         track("paywall_shown", { reason: errorCode, property_type: propertyType });
         return;
@@ -569,7 +678,7 @@ export default function RetroGenerator() {
                 </span>
               </div>
               <RetroButton variant="primary" onClick={handleGenerate} disabled={generateDisabled}>
-                {outputs ? "regenerate" : "generate"}
+                {outputs ? `regenerate (${generationCountLabel})` : "generate"}
               </RetroButton>
             </div>
 
@@ -577,7 +686,12 @@ export default function RetroGenerator() {
               <PhotoAttachmentTray key={photoTrayKey} onPhotosChange={setAttachedPhotos} />
             )}
 
-            <PropertyTypeToggle value={propertyType} onChange={setPropertyType} />
+            <PropertyTypeToggle
+              value={propertyType}
+              onChange={setPropertyType}
+              proTierUsed={proTierGenerationsUsed >= FREE_PRO_TIER_LIMIT}
+              isProUser={isProUser}
+            />
 
             <div className="flex gap-3 text-win95-11 justify-center text-muted-foreground flex-wrap items-center">
               <span>fha trained</span>
@@ -585,8 +699,13 @@ export default function RetroGenerator() {
               <span>
                 {isProUser
                   ? "unlimited generations"
-                  : "7-day free Pro trial (card required) · cancel anytime"}
+                  : user
+                    ? `${generationsLeft} of ${FREE_LIMIT} free left this month · 7-day Pro trial available`
+                    : `${FREE_LIMIT} free/mo with free account (no card) · 7-day Pro trial`}
               </span>
+              {user && !isProUser && selectedProTier && (
+                <span>{proTierGenerationsLeft} Pro-tier sample left</span>
+              )}
             </div>
           </div>
         </RetroWindow>
@@ -737,9 +856,9 @@ export default function RetroGenerator() {
                   <RetroButton
                     variant="primary"
                     onClick={handleGenerate}
-                    disabled={generateDisabled}
+                    disabled={generateDisabled || (!isProUser && !!user && generationsLeft <= 0)}
                   >
-                    regenerate
+                    regenerate ({generationCountLabel})
                   </RetroButton>
                 </div>
               )}
@@ -769,12 +888,21 @@ export default function RetroGenerator() {
                 window.sessionStorage.setItem(PENDING_TRIAL_STORAGE_KEY, "1");
               }
               setShowPaywall(false);
+              setAuthModalMode("signin");
+              setAuthModalSubtitle(undefined);
               setShowAuthModal(true);
             }}
           />
         )}
 
-        {showAuthModal && <AuthModal onClose={() => setShowAuthModal(false)} onAuth={handleAuth} />}
+        {showAuthModal && (
+          <AuthModal
+            initialMode={authModalMode}
+            subtitle={authModalSubtitle}
+            onClose={() => setShowAuthModal(false)}
+            onAuth={handleAuth}
+          />
+        )}
 
         {showMismatchWarning && (
           <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40">
@@ -864,9 +992,13 @@ export default function RetroGenerator() {
 function PropertyTypeToggle({
   value,
   onChange,
+  proTierUsed,
+  isProUser,
 }: {
   value: PropertyType;
   onChange: (v: PropertyType) => void;
+  proTierUsed: boolean;
+  isProUser: boolean;
 }) {
   const options: { key: PropertyType; label: string; fullName: string }[] = [
     { key: "sfr", label: "SFR", fullName: "Single Family Residential" },
@@ -886,21 +1018,43 @@ function PropertyTypeToggle({
     <div className="flex flex-wrap gap-1">
       {options.map((opt) => {
         const isActive = value === opt.key;
+        const isProTier = isProTierPropertyType(opt.key);
         return (
           <button
             key={opt.key}
             onClick={() => onChange(opt.key)}
-            title={`${opt.fullName} — Included in Pro & Elite`}
+            title={
+              isProTier
+                ? isProUser
+                  ? "Pro tier (included)"
+                  : proTierUsed
+                    ? "0 Pro-tier samples left this month — start 7-day Pro trial to unlock"
+                    : "Pro tier: 1 free sample/mo, unlimited on Pro"
+                : "Free tier (5/mo with free account)"
+            }
             className={`px-2 py-1 text-win95-11 font-bold cursor-pointer relative group ${
               isActive ? "win95-pressed bg-input" : "win95-raised bg-card"
             }`}
           >
             {opt.label}
+            {isProTier && !isProUser && (
+              <span
+                className={`absolute -top-2.5 -right-1 text-[10px] font-bold leading-none ${
+                  proTierUsed
+                    ? "text-muted-foreground"
+                    : "text-[#FFD700] [text-shadow:1px_1px_0_rgba(0,0,0,0.8)]"
+                }`}
+              >
+                {proTierUsed ? "🔒" : "★"}
+              </span>
+            )}
 
             {/* Win95 style hover tooltip */}
             <div className="absolute bottom-full mb-1 left-1/2 -translate-x-1/2 hidden group-hover:block z-50 bg-[#ffffe1] text-black border border-black p-1 text-[10px] whitespace-nowrap shadow-sm font-normal pointer-events-none">
               <span className="font-bold">{opt.fullName}</span>
-              <span className="text-[9px] text-slate-500 block">Included in Pro &amp; Elite</span>
+              <span className="text-[9px] text-slate-500 block">
+                {isProTier ? "Pro Tier (1 free/mo)" : "Free Tier"}
+              </span>
             </div>
           </button>
         );
@@ -948,6 +1102,7 @@ function Win95PaywallModal({
     }
   };
 
+  const proTierLimit = reason === "pro_tier_limit";
   const upgradeIntent = reason === "upgrade_intent";
 
   return (
@@ -955,7 +1110,11 @@ function Win95PaywallModal({
       <div className="win95-window w-full max-w-md">
         <div className="win95-titlebar">
           <span className="font-bold text-win95-12">
-            {upgradeIntent ? "Upgrade to PLG Pro" : "Start Your 7-Day Free Pro Trial"}
+            {upgradeIntent
+              ? "Start Your 7-Day Free Pro Trial"
+              : proTierLimit
+                ? "Pro-Tier Sample Used"
+                : "Monthly Free Generations Used"}
           </span>
           <button
             type="button"
@@ -967,15 +1126,39 @@ function Win95PaywallModal({
           </button>
         </div>
         <div className="p-4 bg-card">
-          <p className="text-win95-12 mb-2">
-            {upgradeIntent
-              ? "Unlock unlimited listing copy, Research+ dossiers, and official FHA certificates."
-              : "Try PLG Pro free for 7 days — unlimited generations across all 11 property types."}
-          </p>
-          <p className="text-win95-11 text-muted-foreground mb-3">
-            Credit card required to start your 7-day trial ($49/mo or $39/mo billed annually
-            afterward). Cancel anytime before day 7.
-          </p>
+          {upgradeIntent ? (
+            <>
+              <p className="text-win95-12 mb-2">
+                Ready to unlock unlimited listing copy, Research+ dossiers, and official FHA
+                certificates?
+              </p>
+              <p className="text-win95-11 text-muted-foreground mb-3">
+                Start your 7-day free Pro trial (card required; $49/mo or $39/mo billed annually
+                afterward). Cancel anytime before day 7.
+              </p>
+            </>
+          ) : proTierLimit ? (
+            <>
+              <p className="text-win95-12 mb-2">
+                You&apos;ve used your included Pro-tier property sample this month.
+              </p>
+              <p className="text-win95-11 text-muted-foreground mb-3">
+                Free accounts include 1 Pro-tier property generation per month. Start a 7-day free
+                Pro trial (card required) for unlimited MF, STR, MTR, LTR, Estate, Luxury,
+                Commercial, and Lease generations.
+              </p>
+            </>
+          ) : (
+            <>
+              <p className="text-win95-12 mb-2">
+                You&apos;ve used all {FREE_LIMIT} free monthly generations.
+              </p>
+              <p className="text-win95-11 text-muted-foreground mb-3">
+                Start a 7-day free Pro trial (card required; $49/mo or $39/mo billed annually
+                afterward) for unlimited generations.
+              </p>
+            </>
+          )}
 
           <div className="win95-inset bg-input p-2 mb-4">
             <p className="text-win95-12 font-bold mb-2">Pro (7-day free trial) includes:</p>
@@ -1061,7 +1244,7 @@ function HowItWorks() {
     {
       n: "2.",
       title: "Pick property type",
-      body: "All 11 property types are included: SFR, FSBO, Rowhouse, Multi-Family, STR, MTR, LTR, Estate Sale, Luxury, Commercial, and Lease.",
+      body: "SFR, FSBO, and ROW are free-tier. One Pro-tier sample is included each month; Pro unlocks unlimited MF, STR, MTR, LTR, Estate, Luxury, Commercial, and Lease.",
     },
     {
       n: "3.",
@@ -1070,8 +1253,8 @@ function HowItWorks() {
     },
     {
       n: "4.",
-      title: "Start a 7-day free Pro trial",
-      body: "Get unlimited generations, Research+ neighborhood intelligence, and official FHA certificates. Card required; cancel anytime.",
+      title: "Try 5 free/mo, then 7-day Pro trial",
+      body: "Create a free account (no card) for 5 monthly generations + 1 Pro-tier sample. When you need more, start a 7-day free Pro trial.",
     },
   ];
   return (

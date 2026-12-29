@@ -39,8 +39,8 @@ const FEATURES = [
   { feature: "Input method", plg: "Paste an address or URL", rival: "Type a prompt in the editor" },
   { feature: "Real estate expertise", plg: "Purpose-built", rival: "None" },
   {
-    feature: "Free trial",
-    plg: "7-day free Pro trial (card required)",
+    feature: "Free tier & trial",
+    plg: "5 free/mo (free account) + 7-day Pro trial",
     rival: "Limited Magic Write uses",
   },
   { feature: "Pro price", plg: "$49/mo ($39/mo annual)", rival: "$13/mo (Canva Pro)" },
@@ -138,7 +138,7 @@ function VsCanva() {
                   type="button"
                   className="win95-raised px-4 py-1 text-win95-12 font-bold cursor-pointer active:win95-pressed"
                 >
-                  Start 7-Day Free Trial
+                  Try PLG Free
                 </button>
               </Link>
               <Link to="/compare">

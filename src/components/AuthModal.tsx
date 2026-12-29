@@ -10,10 +10,17 @@ type AuthMode = "signin" | "signup";
 interface AuthModalProps {
   onClose: () => void;
   onAuth: (email: string, password: string, mode: AuthMode) => Promise<string | null>;
+  initialMode?: AuthMode;
+  subtitle?: string;
 }
 
-export default function AuthModal({ onClose, onAuth }: AuthModalProps) {
-  const [mode, setMode] = useState<AuthMode>("signin");
+export default function AuthModal({
+  onClose,
+  onAuth,
+  initialMode = "signin",
+  subtitle,
+}: AuthModalProps) {
+  const [mode, setMode] = useState<AuthMode>(initialMode);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -90,6 +97,11 @@ export default function AuthModal({ onClose, onAuth }: AuthModalProps) {
           </button>
         </div>
         <div className="p-4 bg-card space-y-3">
+          {subtitle && (
+            <div className="win95-inset bg-[#ffffe1] text-black p-2 text-win95-11 leading-snug">
+              {subtitle}
+            </div>
+          )}
           <RetroButton onClick={handleGoogleSignIn} disabled={submitting || !consentChecked}>
             Continue with Google
           </RetroButton>

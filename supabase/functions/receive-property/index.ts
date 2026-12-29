@@ -1,13 +1,18 @@
-// receive-property: validates input, enforces active/trialing Pro or Elite subscription,
-// dedupes recent identical requests (idempotency), creates the property row,
-// and dispatches process-property. Captures invoke failures on the property row.
+// receive-property: validates input, requires authentication (email/data capture),
+// enforces signed-in free-tier monthly caps (5/mo on SFR/FSBO/ROW + 1 Pro-tier sample)
+// while active/trialing Pro & Elite subscribers are unlimited, dedupes recent requests,
+// creates the property row, and dispatches process-property.
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { z } from "https://deno.land/x/zod@v3.22.4/mod.ts";
 import { getCorsHeaders } from "../_shared/cors.ts";
 import { resolvePlanTier } from "../_shared/planTier.ts";
 
+const FREE_LIMIT = 5;
+const FREE_WINDOW_DAYS = 30;
+const FREE_PRO_TIER_LIMIT = 1;
 const DEDUPE_WINDOW_SECONDS = 60;
+const FREE_PROPERTY_TYPES = ["sfr", "fsbo", "row"];
 
 const propertyInputSchema = z
   .object({
@@ -25,6 +30,10 @@ function normalizePropertyType(value?: string): string {
   const type = (value || "sfr").toLowerCase().trim();
   if (type === "luxury") return "lux";
   return type;
+}
+
+function isProTierPropertyType(type: string): boolean {
+  return !FREE_PROPERTY_TYPES.includes(type);
 }
 
 async function sha256(input: string): Promise<string> {
@@ -69,14 +78,49 @@ function makeResponders(corsHeaders: Record<string, string>) {
     });
   }
 
-  return { jsonResponse };
+  function usageCheckUnavailableResponse() {
+    return jsonResponse(
+      {
+        success: false,
+        error: "usage_check_unavailable",
+        message: "Usage limit verification is temporarily unavailable. Please try again.",
+      },
+      503,
+    );
+  }
+
+  function gateResponse(errorCode: "pro_required" | "free_limit_exceeded") {
+    if (errorCode === "pro_required") {
+      return jsonResponse(
+        {
+          success: false,
+          error: "pro_required",
+          message:
+            "Free accounts include 1 Pro-tier property generation per month. Start your 7-day free Pro trial for unlimited Pro-tier generations.",
+        },
+        403,
+      );
+    }
+
+    return jsonResponse(
+      {
+        success: false,
+        error: "free_limit_exceeded",
+        message: `Free monthly limit reached (${FREE_LIMIT} per ${FREE_WINDOW_DAYS} days). Start your 7-day free Pro trial for unlimited generations.`,
+      },
+      429,
+    );
+  }
+
+  return { jsonResponse, usageCheckUnavailableResponse, gateResponse };
 }
 
 serve(async (req) => {
   const corsHeaders = getCorsHeaders(req);
   if (req.method === "OPTIONS") return new Response(null, { headers: corsHeaders });
 
-  const { jsonResponse } = makeResponders(corsHeaders);
+  const { jsonResponse, usageCheckUnavailableResponse, gateResponse } =
+    makeResponders(corsHeaders);
 
   try {
     const supabaseUrl = Deno.env.get("SUPABASE_URL")!;
@@ -84,7 +128,7 @@ serve(async (req) => {
     const anonymousUsageSecret = Deno.env.get("ANON_USAGE_SECRET") || supabaseServiceKey;
     const supabase = createClient(supabaseUrl, supabaseServiceKey);
 
-    // 1) Identify caller — authentication is required (no anonymous/free tier).
+    // 1) Identify caller — free sign-in is required (no anonymous generation).
     let userId: string | null = null;
 
     // Trusted internal caller: the mcp/ edge function has ALREADY authenticated and
@@ -113,41 +157,10 @@ serve(async (req) => {
         {
           success: false,
           error: "auth_required",
-          message: "Sign in and start your 7-day free Pro trial to generate listings.",
+          message:
+            "Create a free account (no card required) for 5 free monthly generations.",
         },
         401,
-      );
-    }
-
-    // 2) Subscription gate: active or trialing Pro / Elite required.
-    const { data: subs, error: subErr } = await supabase
-      .from("subscriptions")
-      .select("plan, status")
-      .eq("user_id", userId)
-      .in("status", ["active", "trialing"]);
-
-    if (subErr) {
-      log("subscription_lookup_error", { userId, error: subErr.message });
-      return jsonResponse(
-        {
-          success: false,
-          error: "usage_check_unavailable",
-          message: "Subscription verification is temporarily unavailable. Please try again.",
-        },
-        503,
-      );
-    }
-
-    const plan = resolvePlanTier(subs);
-    if (plan !== "pro" && plan !== "elite") {
-      log("subscription_required", { userId, plan });
-      return jsonResponse(
-        {
-          success: false,
-          error: "subscription_required",
-          message: "Start your 7-day free Pro trial (card required) to generate listings.",
-        },
-        403,
       );
     }
 
@@ -171,9 +184,71 @@ serve(async (req) => {
     }
     const validatedInput = parsed.data;
     const requestedType = normalizePropertyType(validatedInput.propertyType);
+    const proTierRequest = isProTierPropertyType(requestedType);
 
-    // 3) Idempotency: same (caller, address|url) within window returns existing propertyId.
-    //    Bypassed when regenerate === true so subscribers can regenerate freely.
+    // 2) Subscription check. Active or trialing Pro / Elite users are unlimited.
+    const { data: subs, error: subErr } = await supabase
+      .from("subscriptions")
+      .select("plan, status")
+      .eq("user_id", userId)
+      .in("status", ["active", "trialing"]);
+
+    if (subErr) {
+      log("subscription_lookup_error", { userId, error: subErr.message });
+      return usageCheckUnavailableResponse();
+    }
+
+    const plan = resolvePlanTier(subs);
+    const hasProPlan = plan === "pro" || plan === "elite";
+
+    // 3) Server-side free-account monthly caps (30-day rolling window, excluding error rows).
+    if (!hasProPlan) {
+      const sinceWindow = new Date(Date.now() - FREE_WINDOW_DAYS * 86400_000).toISOString();
+
+      if (proTierRequest) {
+        const { count: proTierCount, error: proTierCountErr } = await supabase
+          .from("properties")
+          .select("id", { count: "exact", head: true })
+          .not("property_type", "in", `(${FREE_PROPERTY_TYPES.join(",")})`)
+          .eq("user_id", userId)
+          .neq("status", "error")
+          .gte("created_at", sinceWindow);
+
+        if (proTierCountErr) {
+          log("pro_tier_count_error", { error: proTierCountErr.message });
+          return usageCheckUnavailableResponse();
+        }
+
+        if ((proTierCount ?? 0) >= FREE_PRO_TIER_LIMIT) {
+          log("free_user_pro_tier_exceeded", {
+            userId,
+            requestedType,
+            proTierCount,
+          });
+          return gateResponse("pro_required");
+        }
+      }
+
+      const { count, error: countErr } = await supabase
+        .from("properties")
+        .select("id", { count: "exact", head: true })
+        .eq("user_id", userId)
+        .neq("status", "error")
+        .gte("created_at", sinceWindow);
+
+      if (countErr) {
+        log("cap_count_error", { error: countErr.message });
+        return usageCheckUnavailableResponse();
+      }
+
+      if ((count ?? 0) >= FREE_LIMIT) {
+        log("free_user_cap_exceeded", { userId, count });
+        return gateResponse("free_limit_exceeded");
+      }
+    }
+
+    // 4) Idempotency: same (caller, address|url) within window returns existing propertyId.
+    //    Bypassed when regenerate === true so users can regenerate freely.
     const isRegenerate = validatedInput.regenerate === true;
     const dedupeKey = await sha256(
       [
@@ -206,7 +281,7 @@ serve(async (req) => {
       log("dedupe_bypass_regenerate");
     }
 
-    // 4) Create property row
+    // 5) Create property row
     const { data: property, error: insertError } = await supabase
       .from("properties")
       .insert({
@@ -241,7 +316,7 @@ serve(async (req) => {
       plan,
     });
 
-    // 5) Dispatch processing — capture invoke failures so the row doesn't get stuck
+    // 6) Dispatch processing — capture invoke failures so the row doesn't get stuck
     supabase.functions
       .invoke("process-property", {
         body: { propertyId: property.id },

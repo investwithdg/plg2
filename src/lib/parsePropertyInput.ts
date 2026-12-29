@@ -57,10 +57,14 @@ export async function describeFunctionInvokeError(error: unknown): Promise<strin
       const body = (await err.context.json()) as Record<string, unknown>;
       if (typeof body.message === "string" && body.message) return body.message;
       if (typeof body.error === "string" && body.error) {
-        if (body.error === "auth_required" || body.error === "subscription_required") {
+        if (
+          body.error === "auth_required" ||
+          body.error === "free_limit_exceeded" ||
+          body.error === "pro_required"
+        ) {
           return typeof body.message === "string"
             ? body.message
-            : "Start a 7-day free Pro trial to generate listings.";
+            : "Create a free account for 5 monthly generations, or start your 7-day free Pro trial.";
         }
         return body.error;
       }

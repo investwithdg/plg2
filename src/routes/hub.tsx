@@ -110,7 +110,7 @@ function UserHubPage() {
                           : "text-[#000080]"
                     }`}
                   >
-                    {plan === "free" ? "NO ACTIVE PLAN" : plan.toUpperCase()}
+                    {plan?.toUpperCase() || "FREE"}
                   </span>
                 </div>
               </div>

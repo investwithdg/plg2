@@ -234,7 +234,7 @@ function Explore() {
             </p>
             <Link to="/">
               <button className="win95-raised px-4 py-1 text-win95-12 font-bold cursor-pointer active:win95-pressed shrink-0">
-                Start 7-Day Free Trial →
+                Try PLG Free →
               </button>
             </Link>
           </div>

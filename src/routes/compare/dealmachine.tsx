@@ -45,7 +45,7 @@ const FEATURES = [
   },
   {
     feature: "Property types supported",
-    plg: "All 11 types (SFR, MF, STR, Commercial, etc.)",
+    plg: "SFR/FSBO/ROW free; 1 Pro-tier sample/mo included",
     rival: "Residential focus (lead gen only)",
   },
   {
@@ -69,9 +69,9 @@ const FEATURES = [
     rival: "No",
   },
   {
-    feature: "Free trial",
-    plg: "7-day free Pro trial (card required)",
-    rival: "No free trial",
+    feature: "Free tier & trial",
+    plg: "5 free/mo + 1 Pro-tier sample + 7-day Pro trial",
+    rival: "No free tier",
   },
   {
     feature: "Pro price",
@@ -179,7 +179,7 @@ function VsDealMachine() {
                   type="button"
                   className="win95-raised px-4 py-1 text-win95-12 font-bold cursor-pointer active:win95-pressed"
                 >
-                  Start 7-Day Free Trial
+                  Try PLG Free
                 </button>
               </Link>
               <Link to="/compare">

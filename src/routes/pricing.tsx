@@ -8,17 +8,17 @@ import { toast as sonnerToast } from "sonner";
 export const Route = createFileRoute("/pricing")({
   head: () => ({
     meta: [
-      { title: "PLG Pricing — Pro (7-Day Free Trial) & Elite Plans" },
+      { title: "PLG Pricing — Free, Pro (7-Day Free Trial) & Elite Plans" },
       {
         name: "description",
         content:
-          "PropertyListingGenerator.com pricing: Pro at $49/mo with a 7-day free trial (card required) for unlimited generations, or Elite at $99/mo with Vision+ photo analysis and custom brand voice.",
+          "PropertyListingGenerator.com pricing: 5 free monthly generations (free account, no card), Pro at $49/mo with a 7-day free trial, or Elite at $99/mo with Vision+ photo analysis and custom brand voice.",
       },
-      { property: "og:title", content: "PLG Pricing — Pro (7-Day Free Trial) & Elite Plans" },
+      { property: "og:title", content: "PLG Pricing — Free, Pro (7-Day Free Trial) & Elite Plans" },
       {
         property: "og:description",
         content:
-          "Pro: 7-day free trial, then $49/mo unlimited. Elite: $99/mo with Vision+ photo analysis and brand voice.",
+          "Free: 5 generations/month (free account). Pro: 7-day free trial, then $49/mo unlimited. Elite: $99/mo with Vision+ photo analysis and brand voice.",
       },
       { property: "og:url", content: "https://propertylistinggenerator.com/pricing" },
     ],
@@ -30,6 +30,7 @@ export const Route = createFileRoute("/pricing")({
 function Pricing() {
   const { user } = useAuth();
   const { plan } = usePlanTier(user);
+  const isProUser = plan === "pro" || plan === "elite";
   const isEliteUser = plan === "elite";
   const [proLoading, setProLoading] = useState(false);
   const [eliteLoading, setEliteLoading] = useState(false);
@@ -94,17 +95,95 @@ function Pricing() {
             </div>
           </div>
           <div className="p-4">
-            <h1 className="text-win95-16 font-bold mb-2">Simple pricing. 7-day free trial.</h1>
+            <h1 className="text-win95-16 font-bold mb-2">Simple pricing. Start free.</h1>
             <p className="text-win95-12">
-              Start Pro with a 7-day free trial (card required), or go straight to Elite for Vision+
-              photo analysis and custom brand voice. Every plan includes unlimited generations
-              across all 11 property types and FHA-compliant copy.
+              Create a free account (no credit card required) for 5 monthly generations. Upgrade to
+              Pro with a 7-day free trial when you need unlimited volume across all 11 property
+              types, Research+ dossiers, and official FHA certificates.
             </p>
           </div>
         </div>
 
         {/* Pricing cards side by side */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          {/* Free plan */}
+          <div className="win95-window flex flex-col h-full">
+            <div
+              className="win95-titlebar"
+              style={{
+                background: "linear-gradient(to right, #000080, #1084d0)",
+                color: "white",
+              }}
+            >
+              <span className="font-bold text-win95-12 truncate pl-1">Free Plan</span>
+            </div>
+            <div className="p-4 space-y-3 flex flex-col flex-1">
+              <div className="text-center">
+                <span className="text-win95-16 font-bold">$0</span>
+                <span className="text-win95-11 text-muted-foreground"> / month</span>
+                <div className="text-[10px] text-muted-foreground mt-0.5">
+                  free account · no card required
+                </div>
+              </div>
+              <div className="win95-inset p-3 flex-grow">
+                <ul className="space-y-1.5 text-win95-11">
+                  <li className="flex gap-2">
+                    <span className="font-bold text-[#000080]">+</span>
+                    <span>5 free generations / month</span>
+                  </li>
+                  <li className="flex gap-2">
+                    <span className="font-bold text-[#000080]">+</span>
+                    <span>SFR, FSBO &amp; ROW included</span>
+                  </li>
+                  <li className="flex gap-2">
+                    <span className="font-bold text-[#000080]">+</span>
+                    <span>1 Pro-tier property sample / month</span>
+                  </li>
+                  <li className="flex gap-2">
+                    <span className="font-bold text-[#000080]">+</span>
+                    <span>MLS, Social, Email copy</span>
+                  </li>
+                  <li className="flex gap-2">
+                    <span className="font-bold text-[#000080]">+</span>
+                    <span>FHA Fair Housing compliant</span>
+                  </li>
+                  <li className="flex gap-2">
+                    <span className="font-bold text-[#000080]">+</span>
+                    <span>Automated property research</span>
+                  </li>
+                  <li className="flex gap-2 text-muted-foreground">
+                    <span className="font-bold">-</span>
+                    <span>Unlimited generation volume</span>
+                  </li>
+                  <li className="flex gap-2 text-muted-foreground">
+                    <span className="font-bold">-</span>
+                    <span>Research+ &amp; official FHA PDFs</span>
+                  </li>
+                </ul>
+              </div>
+              <div className="text-center pt-1 mt-auto">
+                {user && !isProUser ? (
+                  <button
+                    type="button"
+                    disabled
+                    className="win95-raised px-4 py-1 text-win95-12 font-bold cursor-default opacity-60"
+                  >
+                    Current Plan
+                  </button>
+                ) : (
+                  <Link to="/">
+                    <button
+                      type="button"
+                      className="win95-raised px-4 py-1 text-win95-12 font-bold cursor-pointer active:win95-pressed"
+                    >
+                      Start Free
+                    </button>
+                  </Link>
+                )}
+              </div>
+            </div>
+          </div>
+
           {/* Pro plan */}
           <div className="win95-window flex flex-col h-full">
             <div
@@ -122,11 +201,15 @@ function Pricing() {
                 <span className="text-win95-16 font-bold">$49</span>
                 <span className="text-win95-11 text-muted-foreground"> / month</span>
                 <div className="text-[10px] text-muted-foreground mt-0.5">
-                  7-day free trial (card required) · or $39/mo billed annually
+                  7-day free trial (card required) · or $39/mo annual
                 </div>
               </div>
               <div className="win95-inset p-3 flex-grow">
                 <ul className="space-y-1.5 text-win95-11">
+                  <li className="flex gap-2">
+                    <span className="font-bold text-[#800000]">+</span>
+                    <span>Everything in Free, plus:</span>
+                  </li>
                   <li className="flex gap-2">
                     <span className="font-bold text-[#800000]">+</span>
                     <span>
@@ -139,16 +222,12 @@ function Pricing() {
                   </li>
                   <li className="flex gap-2">
                     <span className="font-bold text-[#800000]">+</span>
-                    <span>All 11 property types (SFR, MF, STR, MTR, LTR, Commercial, etc.)</span>
-                  </li>
-                  <li className="flex gap-2">
-                    <span className="font-bold text-[#800000]">+</span>
-                    <span>MLS, Social, Email copy + FHA compliance certificates</span>
+                    <span>Unlimited Pro-tier property types (all 11)</span>
                   </li>
                   <li className="flex gap-2">
                     <span className="font-bold text-[#800000]">+</span>
                     <span>
-                      <strong>Research+</strong> — property &amp; neighborhood data
+                      <strong>Research+</strong> &amp; official FHA certificates (PDF)
                     </span>
                   </li>
                   <li className="flex gap-2">
@@ -160,7 +239,7 @@ function Pricing() {
                   <li className="flex gap-2">
                     <span className="font-bold text-[#800000]">+</span>
                     <span>
-                      <strong>Connect PLG to Claude</strong> — generate listings from chat
+                      <strong>Connect PLG to Claude</strong> — generate from chat
                     </span>
                   </li>
                   <li className="flex gap-2">
@@ -279,28 +358,22 @@ function Pricing() {
           </div>
           <div className="p-4 space-y-3">
             <div>
-              <p className="text-win95-12 font-bold">How does the 7-day free Pro trial work?</p>
-              <p className="text-win95-11 text-muted-foreground">
-                Create an account and enter a payment method to start a 7-day free trial of Pro. You
-                get unlimited generations across all 11 property types, Research+ dossiers, and FHA
-                compliance certificates. Cancel anytime before day 7 and you won&apos;t be charged.
-              </p>
-            </div>
-            <div>
               <p className="text-win95-12 font-bold">
-                What property types are included in Pro and Elite?
+                What do I get with a Free account vs. the 7-day Pro trial?
               </p>
               <p className="text-win95-11 text-muted-foreground">
-                All 11 property types — SFR, FSBO, Rowhouse/Condo, Multi-Family, STR, MTR, LTR,
-                Estate Sale, Luxury, Commercial, and Lease — are unlimited on both Pro (including
-                during the 7-day trial) and Elite.
+                Creating a free account (no credit card required) gives you 5 generations per month
+                on SFR, FSBO, and ROW — plus 1 monthly Pro-tier property sample. Starting the 7-day
+                free Pro trial (card required) unlocks unlimited generations across all 11 property
+                types, Research+ dossiers, and official FHA compliance certificates.
               </p>
             </div>
             <div>
-              <p className="text-win95-12 font-bold">Can I cancel anytime?</p>
+              <p className="text-win95-12 font-bold">Can I cancel my Pro trial or subscription?</p>
               <p className="text-win95-11 text-muted-foreground">
-                Yes. Cancel anytime from the Stripe customer portal. Access continues through the
-                end of your trial or current billing period, with no further charges.
+                Yes. Cancel anytime from the Stripe customer portal. If you cancel during your 7-day
+                trial you won&apos;t be charged; after any paid period ends, your account returns to
+                the Free plan.
               </p>
             </div>
             <div>

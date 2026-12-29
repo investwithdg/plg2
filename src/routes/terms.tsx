@@ -75,11 +75,12 @@ function TermsPage() {
 
             <Section title="4. Subscription Plans and Billing">
               <p>
-                PLG offers paid subscription plans: <strong>Pro</strong> (including a 7-day free
-                trial with a valid payment method, then unlimited generations across all 11 property
-                types, Research+ intelligence, and listing history) and <strong>Elite</strong>{" "}
-                (adding Vision+ photo analysis, Brand Voice, and static API keys). Plans are
-                available monthly or annually.
+                PLG offers a <strong>Free tier</strong> (5 generations per month with a free account
+                on SFR, FSBO, and ROW plus 1 Pro-tier sample), a <strong>Pro subscription</strong>{" "}
+                (starting with a 7-day free trial with a valid payment method, then unlimited
+                generations across all 11 property types, Research+ intelligence, and listing
+                history), and <strong>Elite</strong> (adding Vision+ photo analysis, Brand Voice,
+                and static API keys). Paid plans are available monthly or annually.
               </p>
               <p>
                 Payments are processed by <strong>Stripe</strong>. By subscribing to Pro, you

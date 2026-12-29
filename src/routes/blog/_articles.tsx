@@ -1469,9 +1469,9 @@ export const ARTICLES: Article[] = [
                 Instagram/Facebook post, and buyer email copy — all from a single 15-second run.
               </li>
               <li>
-                <strong>7-day free Pro trial included.</strong> Try unlimited generations across all
-                11 property types, Research+ neighborhood intelligence, and FHA compliance
-                certificates free for 7 days (card required).
+                <strong>Free tier + 7-day Pro trial.</strong> 5 free generations per month with a
+                free account (no card), including one Pro-tier sample, plus a 7-day free Pro trial
+                for unlimited volume.
               </li>
             </ul>
             <p>
@@ -1480,7 +1480,7 @@ export const ARTICLES: Article[] = [
             </p>
             <p>
               <strong>Verdict:</strong> The strongest option if FHA compliance and research-backed
-              copy are your priorities. Start a 7-day free trial at{" "}
+              copy are your priorities. Free to test at{" "}
               <a href="/" className="underline">
                 PropertyListingGenerator.com
               </a>

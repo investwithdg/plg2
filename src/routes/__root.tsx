@@ -159,6 +159,14 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
           offers: [
             {
               "@type": "Offer",
+              name: "Free",
+              price: "0",
+              priceCurrency: "USD",
+              description:
+                "5 free monthly generations on SFR, FSBO, and ROW plus 1 Pro-tier property sample with a free account (no credit card required)",
+            },
+            {
+              "@type": "Offer",
               name: "Pro Monthly (7-Day Free Trial)",
               price: "49",
               priceCurrency: "USD",
