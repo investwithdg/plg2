@@ -114,5 +114,5 @@ export default function TurnstileWidget({
     };
   }, []);
 
-  return <div ref={containerRef} />;
+  return <div ref={containerRef} className="max-w-full" />;
 }
