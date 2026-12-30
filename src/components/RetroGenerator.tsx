@@ -99,11 +99,10 @@ export default function RetroGenerator() {
   const [historyKey, setHistoryKey] = useState(0);
   const [portalLoading, setPortalLoading] = useState(false);
   const [totalGenerations, setTotalGenerations] = useState<number | null>(null);
+  const [mounted, setMounted] = useState(false);
   const isGeneratingRef = useRef(false);
   const [showMismatchWarning, setShowMismatchWarning] = useState(false);
-  const [anonymousRuns, setAnonymousRuns] = useState<AnonymousRunRecord[]>(() =>
-    typeof window !== "undefined" ? loadAnonymousRuns() : [],
-  );
+  const [anonymousRuns, setAnonymousRuns] = useState<AnonymousRunRecord[]>([]);
   const [viewedRun, setViewedRun] = useState<AnonymousRunRecord | null>(null);
   const [brandSignature, setBrandSignature] = useState<string | null>(null);
   const [turnstileToken, setTurnstileToken] = useState<string | null>(null);
@@ -116,7 +115,13 @@ export default function RetroGenerator() {
   // Vision+ is Elite-exclusive. Non-Elite users don't see the tray at all —
   // this stays a clean upsell surface rather than a locked/disabled control.
   const isEliteUser = plan === "elite" && !!user;
-  const anonymousTurnstileRequired = Boolean(!user && !isDevHost() && TURNSTILE_SITE_KEY);
+  const anonymousTurnstileRequired = Boolean(
+    mounted && !user && !isDevHost() && TURNSTILE_SITE_KEY,
+  );
+
+  useEffect(() => {
+    setMounted(true);
+  }, []);
 
   const resetTurnstileWidget = useCallback(() => {
     setTurnstileToken(null);
@@ -873,7 +878,7 @@ export default function RetroGenerator() {
               <div className="text-win95-11 text-muted-foreground">
                 propertylistinggenerator.com
               </div>
-              {totalGenerations !== null && (
+              {totalGenerations !== null && totalGenerations >= 100 && (
                 <div className="win95-raised px-2 py-0.5 text-win95-11 font-bold text-center">
                   {totalGenerations.toLocaleString()} listings generated
                 </div>
@@ -988,7 +993,7 @@ export default function RetroGenerator() {
             />
 
             {anonymousTurnstileRequired && (
-              <div className="flex flex-col items-center gap-2">
+              <div className="flex flex-col items-center gap-2 w-full overflow-hidden">
                 <TurnstileWidget
                   key={turnstileWidgetKey}
                   siteKey={TURNSTILE_SITE_KEY!}

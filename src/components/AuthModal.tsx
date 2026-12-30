@@ -149,15 +149,22 @@ export default function AuthModal({
   };
 
   return (
-    <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50">
-      <div className="win95-window w-full max-w-sm">
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="auth-modal-title"
+      className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50"
+    >
+      <div className="win95-window w-full max-w-md">
         <div className="win95-titlebar">
-          <span className="font-bold text-win95-12">{MODE_TITLES[mode]}</span>
+          <span id="auth-modal-title" className="font-bold text-win95-12">
+            {MODE_TITLES[mode]}
+          </span>
           <button type="button" className="win95-control-btn" onClick={onClose} aria-label="Close">
             x
           </button>
         </div>
-        <div className="p-4 bg-card space-y-3">
+        <div className="p-4 bg-card space-y-3 max-h-[85vh] overflow-y-auto">
           {subtitle && (
             <div className="win95-inset bg-[#ffffe1] text-black p-2 text-win95-11 leading-snug">
               {subtitle}
@@ -262,7 +269,7 @@ export default function AuthModal({
               )}
 
               {requiresTurnstile && (
-                <div className="flex justify-center">
+                <div className="flex justify-center w-full min-h-[65px] overflow-hidden">
                   <TurnstileWidget
                     key={turnstileWidgetKey}
                     siteKey={TURNSTILE_SITE_KEY!}
