@@ -81,14 +81,12 @@ export async function handleRequest(req: Request, deps: CreateCheckoutDeps): Pro
     params.set("payment_method_collection", "always");
     params.set("allow_promotion_codes", "true");
 
-    // Grant a 7-day card-required trial on first-time Pro checkout.
-    if (plan === "pro") {
-      const alreadySubscribed = deps.hasPriorSubscription
-        ? await deps.hasPriorSubscription(userId)
-        : false;
-      if (!alreadySubscribed) {
-        params.set("subscription_data[trial_period_days]", String(PRO_TRIAL_DAYS));
-      }
+    // Grant a 7-day card-required trial on first-time Pro or Elite checkout.
+    const alreadySubscribed = deps.hasPriorSubscription
+      ? await deps.hasPriorSubscription(userId)
+      : false;
+    if (!alreadySubscribed) {
+      params.set("subscription_data[trial_period_days]", String(PRO_TRIAL_DAYS));
     }
 
     if (userEmail) {

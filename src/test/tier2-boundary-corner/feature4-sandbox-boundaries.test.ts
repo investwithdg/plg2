@@ -208,9 +208,11 @@ describe("Feature 4: Certificate Export & Sandbox Boundaries", () => {
     ).toBeInTheDocument();
   });
 
-  // Test 6: Free preview watermark vs Pro unblocked export
-  it("renders SAMPLE PREVIEW watermark for free users, but removes watermark for Pro subscribers", () => {
-    const { rerender } = render(
+  // Test 6: Free tryout PLG-branded unlocked print vs Pro unbranded / custom-branded export
+  it("renders PLG-branded unlocked PDF export for free tryout, and strips PLG branding for Pro subscribers", () => {
+    const printMock = setupWindowPrintMock("success");
+
+    const { container, rerender } = render(
       React.createElement(FhaComplianceCertificateModal, {
         isOpen: true,
         onClose: vi.fn(),
@@ -220,12 +222,14 @@ describe("Feature 4: Certificate Export & Sandbox Boundaries", () => {
       }),
     );
 
-    // Free user has watermark
-    expect(screen.getByText(/SAMPLE PREVIEW/i)).toBeInTheDocument();
-    expect(screen.getByText(/PRO TIER REQUIRED FOR OFFICIAL FILING/i)).toBeInTheDocument();
-    expect(
-      screen.getByRole("button", { name: /Unlock Official PDF \(Pro\)/i }),
-    ).toBeInTheDocument();
+    // Free tryout has unlocked print and PLG branding inside #fha-certificate-sheet
+    expect(screen.queryByText(/SAMPLE PREVIEW/i)).not.toBeInTheDocument();
+    expect(container.querySelector("#fha-certificate-sheet")?.textContent).toMatch(
+      /PropertyListingGenerator\.com/i,
+    );
+    const freePrintBtn = screen.getByRole("button", { name: /Print \/ Save as PDF/i });
+    fireEvent.click(freePrintBtn);
+    expect(printMock).toHaveBeenCalledTimes(1);
 
     // Upgrade to Pro: Rerender with isProUser: true
     rerender(
@@ -238,9 +242,11 @@ describe("Feature 4: Certificate Export & Sandbox Boundaries", () => {
       }),
     );
 
-    // Watermark removed
-    expect(screen.queryByText(/SAMPLE PREVIEW/i)).not.toBeInTheDocument();
-    expect(screen.queryByText(/PRO TIER REQUIRED FOR OFFICIAL FILING/i)).not.toBeInTheDocument();
+    // PLG branding stripped from sheet; custom brokerage inputs shown
+    expect(container.querySelector("#fha-certificate-sheet")?.textContent).not.toMatch(
+      /PropertyListingGenerator\.com/i,
+    );
+    expect(screen.getByLabelText(/Brokerage \/ Office Name/i)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Print \/ Save as PDF/i })).toBeInTheDocument();
   });
 });

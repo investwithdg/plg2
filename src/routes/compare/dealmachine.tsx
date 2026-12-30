@@ -45,7 +45,7 @@ const FEATURES = [
   },
   {
     feature: "Property types supported",
-    plg: "All 11 types (SFR, MF, STR, Commercial, etc.)",
+    plg: "SFR/FSBO/ROW free on /; 1 Pro-tier sample/mo included",
     rival: "Residential focus (lead gen only)",
   },
   {
@@ -69,13 +69,13 @@ const FEATURES = [
     rival: "No",
   },
   {
-    feature: "Free trial",
-    plg: "7-day free Pro trial (card required)",
-    rival: "No free trial",
+    feature: "Free tryout & trial",
+    plg: "5 free/mo on / (no account) + 1 Pro sample + 7-day Pro/Elite trials",
+    rival: "No free tier",
   },
   {
-    feature: "Pro price",
-    plg: "$49/mo ($39/mo annual)",
+    feature: "Pro & Elite pricing",
+    plg: "Pro $49/mo ($39/mo annual) · Elite $99/mo ($79/mo annual)",
     rival: "$99/mo+",
   },
 ];
@@ -179,7 +179,7 @@ function VsDealMachine() {
                   type="button"
                   className="win95-raised px-4 py-1 text-win95-12 font-bold cursor-pointer active:win95-pressed"
                 >
-                  Start 7-Day Free Trial
+                  Try PLG Free
                 </button>
               </Link>
               <Link to="/compare">

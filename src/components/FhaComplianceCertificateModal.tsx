@@ -1,5 +1,5 @@
-import { useRef, useState } from "react";
-import { RetroButton, RetroWindow } from "@/components/retro";
+import { useEffect, useRef, useState } from "react";
+import { RetroButton, RetroInput, RetroWindow } from "@/components/retro";
 import type { EnrichmentData, FhaCategories, PropertyWithCopies } from "@/hooks/usePropertyPolling";
 import { toast as sonnerToast } from "sonner";
 
@@ -10,6 +10,7 @@ interface FhaComplianceCertificateModalProps {
   enrichmentData: EnrichmentData | null;
   isProUser: boolean;
   onUpgradeIntent?: () => void;
+  brandSignature?: string | null;
 }
 
 export default function FhaComplianceCertificateModal({
@@ -19,9 +20,19 @@ export default function FhaComplianceCertificateModal({
   enrichmentData,
   isProUser,
   onUpgradeIntent,
+  brandSignature,
 }: FhaComplianceCertificateModalProps) {
   const printAreaRef = useRef<HTMLDivElement>(null);
   const [copiedId, setCopiedId] = useState(false);
+  const [brokerageName, setBrokerageName] = useState(
+    () => property?.listing_office || brandSignature || "",
+  );
+  const [agentName, setAgentName] = useState(() => property?.listing_agent || "");
+
+  useEffect(() => {
+    setBrokerageName(property?.listing_office || brandSignature || "");
+    setAgentName(property?.listing_agent || "");
+  }, [property?.id, property?.listing_office, property?.listing_agent, brandSignature, isOpen]);
 
   if (!isOpen) return null;
 
@@ -99,10 +110,6 @@ export default function FhaComplianceCertificateModal({
         : 100;
 
   const handlePrint = () => {
-    if (!isProUser && onUpgradeIntent) {
-      onUpgradeIntent();
-      return;
-    }
     try {
       window.print();
     } catch (err) {
@@ -115,7 +122,14 @@ export default function FhaComplianceCertificateModal({
   };
 
   const handleCopyAuditId = () => {
-    navigator.clipboard.writeText(auditId);
+    try {
+      const writeResult = navigator.clipboard?.writeText?.(auditId);
+      if (writeResult && typeof (writeResult as Promise<void>).catch === "function") {
+        (writeResult as Promise<void>).catch(() => {});
+      }
+    } catch {
+      /* ignore clipboard errors */
+    }
     setCopiedId(true);
     sonnerToast.success("Audit ID Copied!", {
       description: `${auditId} copied for your MLS or transaction file.`,
@@ -136,6 +150,13 @@ export default function FhaComplianceCertificateModal({
     ]
       .filter(Boolean)
       .join(" • ") || "Verified Listing";
+
+  const trimmedBrokerage = brokerageName.trim();
+  const trimmedAgent = agentName.trim();
+  const brokerageDisplay = isProUser
+    ? [trimmedBrokerage, trimmedAgent].filter(Boolean).join(" • ") ||
+      "FHA COMPLIANCE AUDIT CERTIFICATE"
+    : property?.listing_office || property?.listing_agent || "FHA COMPLIANCE AUDIT CERTIFICATE";
 
   return (
     <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-2 sm:p-4 overflow-y-auto">
@@ -170,13 +191,14 @@ export default function FhaComplianceCertificateModal({
           className="w-full print:border-none print:shadow-none"
           onClose={onClose}
         >
-          {/* Pro / Sample Banner for Free Users */}
+          {/* Free Tryout Strip pitching 7-day Pro trial for unbranded / custom-branded PDFs */}
           {!isProUser && (
             <div className="win95-raised bg-[#ffffd0] border border-amber-600 p-2.5 mb-3 flex flex-wrap items-center justify-between gap-2 print:hidden">
               <div className="text-win95-11 text-amber-950">
-                <span className="font-bold">PRO PREVIEW:</span> Free accounts can preview
-                certificate formatting. Upgrade to Pro ($49/mo) to unlock official unwatermarked PDF
-                exports for your broker transaction file.
+                <span className="font-bold">FREE PDF EXPORT UNLOCKED:</span> Print or save this
+                PLG-branded certificate now. Start your{" "}
+                <span className="font-bold">7-day free Pro trial</span> for unbranded &amp;
+                custom-brokerage PDFs.
               </div>
               {onUpgradeIntent && (
                 <RetroButton
@@ -184,9 +206,45 @@ export default function FhaComplianceCertificateModal({
                   onClick={onUpgradeIntent}
                   className="shrink-0 bg-[#800000] text-white"
                 >
-                  Upgrade to Pro ($49/mo)
+                  Start 7-Day Pro Trial
                 </RetroButton>
               )}
+            </div>
+          )}
+
+          {/* Custom Brokerage / Agent Branding Controls for Pro & Elite (hidden on print) */}
+          {isProUser && (
+            <div className="win95-raised bg-slate-100 border border-slate-400 p-2.5 mb-3 grid grid-cols-1 sm:grid-cols-2 gap-2.5 print:hidden">
+              <div>
+                <label
+                  htmlFor="cert-brokerage-input"
+                  className="text-[10px] font-bold uppercase text-slate-700 block mb-1"
+                >
+                  Brokerage / Office Name (PDF Header)
+                </label>
+                <RetroInput
+                  id="cert-brokerage-input"
+                  value={brokerageName}
+                  onChange={(e) => setBrokerageName(e.target.value)}
+                  placeholder="Optional brokerage or office name"
+                  className="w-full bg-white text-black"
+                />
+              </div>
+              <div>
+                <label
+                  htmlFor="cert-agent-input"
+                  className="text-[10px] font-bold uppercase text-slate-700 block mb-1"
+                >
+                  Agent Name (PDF Header)
+                </label>
+                <RetroInput
+                  id="cert-agent-input"
+                  value={agentName}
+                  onChange={(e) => setAgentName(e.target.value)}
+                  placeholder="Optional listing agent name"
+                  className="w-full bg-white text-black"
+                />
+              </div>
             </div>
           )}
 
@@ -210,7 +268,7 @@ export default function FhaComplianceCertificateModal({
                 className="bg-[#000080] text-white font-bold flex items-center gap-1.5"
               >
                 <span>🖨️</span>
-                <span>{isProUser ? "Print / Save as PDF" : "Unlock Official PDF (Pro)"}</span>
+                <span>Print / Save as PDF</span>
               </RetroButton>
               <RetroButton onClick={onClose}>Close</RetroButton>
             </div>
@@ -222,30 +280,36 @@ export default function FhaComplianceCertificateModal({
             ref={printAreaRef}
             className="win95-inset bg-white text-black p-6 sm:p-8 space-y-6 font-system text-win95-12 relative print:p-4 print:border print:border-black print:text-black"
           >
-            {/* Watermark for non-pro */}
-            {!isProUser && (
-              <div className="absolute inset-0 flex items-center justify-center pointer-events-none select-none z-10 overflow-hidden">
-                <div className="text-slate-200 text-5xl sm:text-6xl font-black -rotate-45 uppercase tracking-widest text-center border-4 border-slate-200 p-6 opacity-60">
-                  SAMPLE PREVIEW
-                  <br />
-                  <span className="text-2xl font-bold tracking-normal block mt-2">
-                    PRO TIER REQUIRED FOR OFFICIAL FILING
-                  </span>
-                </div>
-              </div>
-            )}
-
             {/* Header / Seal */}
             <div className="border-b-2 border-black pb-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
               <div>
-                <div className="flex items-center gap-2 mb-1">
-                  <div className="w-6 h-6 win95-raised flex items-center justify-center font-bold text-sm bg-[var(--win95-blue)] text-white">
-                    P
+                {!isProUser ? (
+                  <div className="flex items-center gap-2 mb-1">
+                    <div className="w-6 h-6 win95-raised flex items-center justify-center font-bold text-sm bg-[var(--win95-blue)] text-white">
+                      P
+                    </div>
+                    <span className="font-bold text-base tracking-wider uppercase font-mono">
+                      PropertyListingGenerator.com
+                    </span>
                   </div>
-                  <span className="font-bold text-base tracking-wider uppercase font-mono">
-                    PropertyListingGenerator.com
-                  </span>
-                </div>
+                ) : (
+                  <div className="mb-1">
+                    {trimmedBrokerage ? (
+                      <div className="font-bold text-base tracking-wider uppercase text-slate-900">
+                        {trimmedBrokerage}
+                      </div>
+                    ) : (
+                      <div className="font-bold text-xs tracking-widest uppercase text-slate-600">
+                        FHA COMPLIANCE AUDIT CERTIFICATE
+                      </div>
+                    )}
+                    {trimmedAgent && (
+                      <div className="text-[11px] font-semibold text-slate-700">
+                        Prepared by: {trimmedAgent}
+                      </div>
+                    )}
+                  </div>
+                )}
                 <h1 className="text-lg font-bold text-slate-900 tracking-tight">
                   FAIR HOUSING ACT (FHA) COMPLIANCE AUDIT CERTIFICATE
                 </h1>
@@ -417,7 +481,7 @@ export default function FhaComplianceCertificateModal({
                     Brokerage Representation
                   </span>
                   <div className="text-win95-11 font-bold text-slate-900 mt-1 truncate">
-                    {property?.listing_office || property?.listing_agent || "Direct Agent File"}
+                    {brokerageDisplay}
                   </div>
                   <span className="text-[10px] text-slate-500">Licensed Brokerage Record</span>
                 </div>
@@ -426,12 +490,21 @@ export default function FhaComplianceCertificateModal({
 
             {/* Compliance Sign-Off Lines */}
             <div className="pt-4 border-t-2 border-black space-y-4">
-              <p className="text-[10px] text-slate-500 leading-relaxed italic">
-                DISCLAIMER: This automated compliance certification was executed by
-                PropertyListingGenerator.com using multi-pass LLM guardrails grounded against 42
-                U.S.C. § 3604(c) guidelines. Retain this signed certificate with the broker
-                transaction file for compliance audit documentation.
-              </p>
+              {!isProUser ? (
+                <p className="text-[10px] text-slate-500 leading-relaxed italic">
+                  DISCLAIMER: This automated compliance certification was executed by
+                  PropertyListingGenerator.com using multi-pass LLM guardrails grounded against 42
+                  U.S.C. § 3604(c) guidelines. Retain this signed certificate with the broker
+                  transaction file for compliance audit documentation.
+                </p>
+              ) : (
+                <p className="text-[10px] text-slate-500 leading-relaxed italic">
+                  DISCLAIMER: This automated Fair Housing Act compliance certification was executed
+                  using multi-pass LLM guardrails grounded against 42 U.S.C. § 3604(c) guidelines.
+                  Retain this signed certificate with the broker transaction file for compliance
+                  audit documentation.
+                </p>
+              )}
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-8 pt-4">
                 <div className="border-t border-black pt-1">
@@ -440,7 +513,10 @@ export default function FhaComplianceCertificateModal({
                     <span className="text-slate-500">Date: _______________</span>
                   </div>
                   <div className="text-[10px] text-slate-500 mt-0.5">
-                    Print Name: _____________________________________
+                    Print Name:{" "}
+                    {isProUser && trimmedAgent
+                      ? trimmedAgent
+                      : "_____________________________________"}
                   </div>
                 </div>
 
@@ -454,6 +530,13 @@ export default function FhaComplianceCertificateModal({
                   </div>
                 </div>
               </div>
+
+              {!isProUser && (
+                <div className="pt-2 border-t border-slate-200 text-center text-[10px] text-slate-500 font-mono">
+                  Generated free at PropertyListingGenerator.com · Upgrade to Pro for unbranded
+                  &amp; custom-brokerage PDFs
+                </div>
+              )}
             </div>
           </div>
         </RetroWindow>

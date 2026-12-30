@@ -27,6 +27,8 @@ const envBackup = {
   STRIPE_SECRET_KEY: Deno.env.get("STRIPE_SECRET_KEY"),
   STRIPE_PRICE_MONTHLY: Deno.env.get("STRIPE_PRICE_MONTHLY"),
   STRIPE_PRICE_ANNUAL: Deno.env.get("STRIPE_PRICE_ANNUAL"),
+  STRIPE_PRICE_ELITE_MONTHLY: Deno.env.get("STRIPE_PRICE_ELITE_MONTHLY"),
+  STRIPE_PRICE_ELITE_ANNUAL: Deno.env.get("STRIPE_PRICE_ELITE_ANNUAL"),
 };
 function setStripeEnv() {
   Deno.env.set("STRIPE_SECRET_KEY", "sk_test_fake");
@@ -125,11 +127,12 @@ Deno.test("repeat Pro subscriber does not receive another 7-day trial", async ()
   restoreEnv();
 });
 
-Deno.test("Elite checkout does not attach a Pro trial period", async () => {
+Deno.test("first-time Elite checkout attaches a 7-day trial period", async () => {
   setStripeEnv();
   Deno.env.set("STRIPE_PRICE_ELITE_MONTHLY", "price_elite_monthly_fake");
   let capturedParams: URLSearchParams | undefined;
   const deps = fakeDeps({
+    hasPriorSubscription: async () => false,
     createStripeSession: async (params) => {
       capturedParams = params;
       return { ok: true, session: { id: "cs_test_3", url: "https://checkout.stripe.com/cs_test_3" } };
@@ -137,8 +140,28 @@ Deno.test("Elite checkout does not attach a Pro trial period", async () => {
   });
   const res = await handleRequest(req({ interval: "month", plan: "elite" }, { Authorization: "Bearer good" }), deps);
   assertEquals(res.status, 200);
+  assertEquals(capturedParams?.get("line_items[0][price]"), "price_elite_monthly_fake");
+  assertEquals(capturedParams?.get("metadata[plan]"), "elite");
+  assertEquals(capturedParams?.get("subscription_data[metadata][plan]"), "elite");
+  assertEquals(capturedParams?.get("subscription_data[trial_period_days]"), "7");
+  restoreEnv();
+});
+
+Deno.test("repeat Elite subscriber does not receive another 7-day trial", async () => {
+  setStripeEnv();
+  Deno.env.set("STRIPE_PRICE_ELITE_ANNUAL", "price_elite_annual_fake");
+  let capturedParams: URLSearchParams | undefined;
+  const deps = fakeDeps({
+    hasPriorSubscription: async () => true,
+    createStripeSession: async (params) => {
+      capturedParams = params;
+      return { ok: true, session: { id: "cs_test_4", url: "https://checkout.stripe.com/cs_test_4" } };
+    },
+  });
+  const res = await handleRequest(req({ interval: "year", plan: "elite" }, { Authorization: "Bearer good" }), deps);
+  assertEquals(res.status, 200);
+  assertEquals(capturedParams?.get("line_items[0][price]"), "price_elite_annual_fake");
   assertEquals(capturedParams?.get("subscription_data[trial_period_days]"), null);
-  Deno.env.delete("STRIPE_PRICE_ELITE_MONTHLY");
   restoreEnv();
 });
 

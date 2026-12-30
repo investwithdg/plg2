@@ -22,12 +22,12 @@ describe("FhaComplianceCertificateModal Component", () => {
     setupNavigatorClipboardMock("success");
   });
 
-  describe("Pro User Unblocked Print Action", () => {
-    it("allows Pro users to trigger window.print directly without hitting onUpgradeIntent", () => {
+  describe("Pro & Elite Unbranded / Custom-Branded Print Export", () => {
+    it("allows Pro users to trigger window.print directly without hitting onUpgradeIntent and strips PLG branding", () => {
       const printMock = setupWindowPrintMock("success");
       const onUpgradeIntent = vi.fn();
 
-      render(
+      const { container } = render(
         <FhaComplianceCertificateModal
           isOpen={true}
           onClose={vi.fn()}
@@ -51,17 +51,42 @@ describe("FhaComplianceCertificateModal Component", () => {
       expect(printMock).toHaveBeenCalledTimes(1);
       expect(onUpgradeIntent).not.toHaveBeenCalled();
 
-      // No SAMPLE PREVIEW watermark on Pro certificate
-      expect(screen.queryByText(/SAMPLE PREVIEW/i)).not.toBeInTheDocument();
+      // Printable sheet is unbranded (no PropertyListingGenerator.com branding or promo footer)
+      const sheet = container.querySelector("#fha-certificate-sheet");
+      expect(sheet).not.toBeNull();
+      expect(sheet!.textContent).not.toMatch(/PropertyListingGenerator\.com/i);
+      expect(screen.queryByText(/FREE PDF EXPORT UNLOCKED/i)).not.toBeInTheDocument();
+    });
+
+    it("supports custom brokerage and agent branding inputs on Pro/Elite certificates", () => {
+      const { container } = render(
+        <FhaComplianceCertificateModal
+          isOpen={true}
+          onClose={vi.fn()}
+          property={mockCompleteProperty}
+          enrichmentData={mockEnrichmentData}
+          isProUser={true}
+        />,
+      );
+
+      const brokerageInput = screen.getByLabelText(/Brokerage \/ Office Name/i);
+      const agentInput = screen.getByLabelText(/Agent Name/i);
+
+      fireEvent.change(brokerageInput, { target: { value: "Summit Realty Partners" } });
+      fireEvent.change(agentInput, { target: { value: "Jordan Reyes" } });
+
+      const sheet = container.querySelector("#fha-certificate-sheet");
+      expect(sheet).toHaveTextContent("Summit Realty Partners");
+      expect(sheet).toHaveTextContent("Prepared by: Jordan Reyes");
     });
   });
 
-  describe("Free User Gating & Paywall Intent", () => {
-    it("displays SAMPLE PREVIEW watermark and invokes onUpgradeIntent without printing", () => {
+  describe("Free Tryout Unlocked PLG-Branded PDF Export", () => {
+    it("unlocks Print / Save as PDF for free tryout (!isProUser) with PLG branding and 7-day Pro trial pitch", () => {
       const printMock = setupWindowPrintMock("success");
       const onUpgradeIntent = vi.fn();
 
-      render(
+      const { container } = render(
         <FhaComplianceCertificateModal
           isOpen={true}
           onClose={vi.fn()}
@@ -72,20 +97,29 @@ describe("FhaComplianceCertificateModal Component", () => {
         />,
       );
 
-      // Watermark is visible
-      expect(screen.getByText(/SAMPLE PREVIEW/i)).toBeInTheDocument();
-      expect(screen.getByText(/PRO TIER REQUIRED FOR OFFICIAL FILING/i)).toBeInTheDocument();
+      // No blocking SAMPLE PREVIEW watermark
+      expect(screen.queryByText(/SAMPLE PREVIEW/i)).not.toBeInTheDocument();
 
-      // Button prompts to unlock official PDF
-      const unlockBtn = screen.getByRole("button", {
-        name: /Unlock Official PDF \(Pro\)/i,
+      // PLG branding is present on printable sheet
+      const sheet = container.querySelector("#fha-certificate-sheet");
+      expect(sheet).not.toBeNull();
+      expect(sheet!.textContent).toMatch(/PropertyListingGenerator\.com/i);
+      expect(
+        screen.getByText(/Generated free at PropertyListingGenerator\.com/i),
+      ).toBeInTheDocument();
+
+      // Print / Save as PDF is unlocked and invokes window.print directly
+      const printBtn = screen.getByRole("button", {
+        name: /Print \/ Save as PDF/i,
       });
-      expect(unlockBtn).toBeInTheDocument();
+      fireEvent.click(printBtn);
+      expect(printMock).toHaveBeenCalledTimes(1);
+      expect(onUpgradeIntent).not.toHaveBeenCalled();
 
-      // Clicking triggers upgrade intent and does NOT invoke window.print
-      fireEvent.click(unlockBtn);
+      // Non-printable banner pitches 7-day Pro trial for unbranded / custom-brokerage PDFs
+      const trialBtn = screen.getByRole("button", { name: /Start 7-Day Pro Trial/i });
+      fireEvent.click(trialBtn);
       expect(onUpgradeIntent).toHaveBeenCalledTimes(1);
-      expect(printMock).not.toHaveBeenCalled();
     });
   });
 

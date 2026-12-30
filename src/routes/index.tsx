@@ -8,7 +8,7 @@ export const Route = createFileRoute("/")({
       {
         name: "description",
         content:
-          "Paste an address or Zillow link. Get FHA-compliant MLS, social, and email copy in 30 seconds. Start with a 7-day free Pro trial.",
+          "Paste an address or Zillow link. Get FHA-compliant MLS, social, and email copy in 30 seconds. Try free with no account needed (5/mo on SFR, FSBO, ROW + 1 Pro sample), or start a 7-day free Pro or Elite trial.",
       },
       {
         property: "og:title",

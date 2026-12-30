@@ -74,8 +74,8 @@ const FEATURES = [
     rival: "Only if you provide it manually",
   },
   {
-    feature: "Free trial",
-    plg: "7-day free Pro trial (card required)",
+    feature: "Free tryout & trial",
+    plg: "5 free/mo on / (no account) + 1 Pro sample + 7-day Pro/Elite trials",
     rival: "Free with limits / $20/mo for GPT-4",
   },
   {
@@ -213,7 +213,7 @@ function VsChatGPT() {
                   type="button"
                   className="win95-raised px-4 py-1 text-win95-12 font-bold cursor-pointer active:win95-pressed"
                 >
-                  Start 7-Day Free Trial
+                  Try PLG Free
                 </button>
               </Link>
               <Link to="/compare">

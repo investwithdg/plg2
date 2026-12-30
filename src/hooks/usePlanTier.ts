@@ -10,7 +10,7 @@
  * 3. Graceful error handling: try/catch, error logging, metadata fallback, preserving valid state on transient failures.
  * 4. Full interface contract compatibility: exposes isProUser, isEliteUser, loading, and isLoading.
  */
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import type { User } from "@supabase/supabase-js";
 
@@ -101,21 +101,18 @@ export function resolveEffectivePlan(
 }
 
 export function usePlanTier(user: User | null): UsePlanTierResult {
-  const [plan, setPlan] = useState<PlanTier>("free");
-  const [loading, setLoading] = useState(true);
-  const currentUserIdRef = useRef<string | null>(null);
+  const [resolved, setResolved] = useState<{ userId: string | null; plan: PlanTier }>({
+    userId: null,
+    plan: "free",
+  });
 
   useEffect(() => {
     if (!user) {
-      setPlan("free");
-      setLoading(false);
-      currentUserIdRef.current = null;
+      setResolved({ userId: null, plan: "free" });
       return;
     }
 
     let cancelled = false;
-    currentUserIdRef.current = user.id;
-    setLoading(true);
 
     (async () => {
       // Immediate metadata check (e.g. manual admin override or cached claim)
@@ -135,31 +132,28 @@ export function usePlanTier(user: User | null): UsePlanTierResult {
 
         if (error) {
           console.error("Failed to query subscriptions for plan tier:", error);
-          // If query failed but metadata indicates Pro/Elite, use metadata
+          // If query failed but metadata indicates Pro/Elite, use metadata;
+          // otherwise preserve an already-resolved plan for this same user.
           const fallback = resolveEffectivePlan(null, metaPlan);
-          if (fallback !== "free") {
-            setPlan(fallback);
-          }
-          // Do not clobber already resolved active state if user has not changed
-          setLoading(false);
+          setResolved((prev) => ({
+            userId: user.id,
+            plan: fallback !== "free" ? fallback : prev.userId === user.id ? prev.plan : "free",
+          }));
           return;
         }
 
         const effectivePlan = resolveEffectivePlan(data as SubscriptionRow[], metaPlan);
         if (!cancelled) {
-          setPlan(effectivePlan);
+          setResolved({ userId: user.id, plan: effectivePlan });
         }
       } catch (err) {
         if (cancelled) return;
         console.error("Unexpected error in usePlanTier:", err);
         const fallback = resolveEffectivePlan(null, metaPlan);
-        if (fallback !== "free") {
-          setPlan(fallback);
-        }
-      } finally {
-        if (!cancelled) {
-          setLoading(false);
-        }
+        setResolved((prev) => ({
+          userId: user.id,
+          plan: fallback !== "free" ? fallback : prev.userId === user.id ? prev.plan : "free",
+        }));
       }
     })();
 
@@ -168,13 +162,15 @@ export function usePlanTier(user: User | null): UsePlanTierResult {
     };
   }, [user]);
 
-  const isProUser = plan === "pro" || plan === "elite";
-  const isEliteUser = plan === "elite";
+  const effectiveLoading = user ? resolved.userId !== user.id : false;
+  const effectivePlan: PlanTier = user && resolved.userId === user.id ? resolved.plan : "free";
+  const isProUser = effectivePlan === "pro" || effectivePlan === "elite";
+  const isEliteUser = effectivePlan === "elite";
 
   return {
-    plan,
-    loading,
-    isLoading: loading,
+    plan: effectivePlan,
+    loading: effectiveLoading,
+    isLoading: effectiveLoading,
     isProUser,
     isEliteUser,
   };

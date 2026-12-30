@@ -10,7 +10,8 @@ interface UseAuthResult {
   signUp: (
     email: string,
     password: string,
-  ) => Promise<{ error: string | null; isNewUser: boolean }>;
+  ) => Promise<{ error: string | null; isNewUser: boolean; needsConfirmation: boolean }>;
+  signInWithMagicLink: (email: string, redirectTo?: string) => Promise<string | null>;
   signOut: () => Promise<void>;
 }
 
@@ -46,12 +47,23 @@ export function useAuth(): UseAuthResult {
     // When email confirmation is enabled, Supabase returns error=null for existing
     // addresses (enumeration prevention). identities.length === 0 means no new account.
     const isNewUser = !error && !!data.user && (data.user.identities?.length ?? 0) > 0;
-    return { error: error?.message ?? null, isNewUser };
+    const needsConfirmation = !error && !data.session;
+    return { error: error?.message ?? null, isNewUser, needsConfirmation };
+  }, []);
+
+  const signInWithMagicLink = useCallback(async (email: string, redirectTo?: string) => {
+    const { error } = await supabase.auth.signInWithOtp({
+      email: email.trim(),
+      options: {
+        emailRedirectTo: redirectTo ?? window.location.origin + window.location.pathname,
+      },
+    });
+    return error?.message ?? null;
   }, []);
 
   const signOut = useCallback(async () => {
     await supabase.auth.signOut();
   }, []);
 
-  return { user, session, loading, signIn, signUp, signOut };
+  return { user, session, loading, signIn, signUp, signInWithMagicLink, signOut };
 }

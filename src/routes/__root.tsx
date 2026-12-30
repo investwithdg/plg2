@@ -155,7 +155,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
           applicationCategory: "BusinessApplication",
           operatingSystem: "Web",
           description:
-            "Generate FHA-compliant MLS, social, and email listing copy from any address in 30 seconds. The listing tool for real estate agents.",
+            "Generate FHA-compliant MLS, social, and email listing copy from any address in 30 seconds — try free with no account needed (5/mo on SFR, FSBO, ROW + 1 Pro sample), or start a 7-day free Pro or Elite trial.",
           offers: [
             {
               "@type": "Offer",
@@ -164,7 +164,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
               priceCurrency: "USD",
               billingDuration: "P1M",
               description:
-                "7-day free trial (card required), then $49/mo for unlimited generations, all 11 property types, Research+ intelligence, and listing history",
+                "7-day free trial (card required), then $49/mo for unlimited generations, all 11 property types, Research+ intelligence, unbranded/custom-branded FHA PDFs, listing history, and Claude MCP",
             },
             {
               "@type": "Offer",
@@ -173,7 +173,25 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
               priceCurrency: "USD",
               billingDuration: "P1Y",
               description:
-                "7-day free trial (card required), then $39/mo billed annually for unlimited generations",
+                "7-day free trial (card required), then $39/mo billed annually for unlimited generations across all 11 property types and Research+ intelligence",
+            },
+            {
+              "@type": "Offer",
+              name: "Elite Monthly (7-Day Free Trial)",
+              price: "99",
+              priceCurrency: "USD",
+              billingDuration: "P1M",
+              description:
+                "7-day free trial (card required), then $99/mo for everything in Pro plus Vision+ photo analysis, custom Brand Voice, and static API keys",
+            },
+            {
+              "@type": "Offer",
+              name: "Elite Annual (7-Day Free Trial)",
+              price: "948",
+              priceCurrency: "USD",
+              billingDuration: "P1Y",
+              description:
+                "7-day free trial (card required), then $79/mo billed annually for everything in Pro plus Vision+ photo analysis, custom Brand Voice, and static API keys",
             },
           ],
         }),

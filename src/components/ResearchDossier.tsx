@@ -26,6 +26,7 @@ interface ResearchDossierProps {
   property: PropertyWithCopies | null;
   isProUser?: boolean;
   onUpgradeIntent?: () => void;
+  brandSignature?: string | null;
 }
 
 function formatCurrency(val: number | null | undefined): string {
@@ -130,6 +131,7 @@ export default function ResearchDossier({
   property,
   isProUser = false,
   onUpgradeIntent,
+  brandSignature,
 }: ResearchDossierProps) {
   const [showCertModal, setShowCertModal] = useState(false);
   const [showRawListing, setShowRawListing] = useState(false);
@@ -585,8 +587,9 @@ export default function ResearchDossier({
                     pricing for <strong>{property?.address || "this property"}</strong>.
                   </p>
                   <p className="text-win95-11 text-slate-600 leading-relaxed">
-                    Upgrade to Pro ($49/mo) to unlock the full unredacted intelligence dossier,
-                    verified school directories, and printable official FHA compliance certificates.
+                    Start your 7-day free Pro trial (card required; $49/mo or $39/mo billed annually
+                    afterward) to unlock the full unredacted intelligence dossier, verified school
+                    directories, and unbranded / custom-brokerage FHA compliance PDFs.
                   </p>
                 </div>
                 <div className="flex justify-end gap-2 pt-2 border-t border-[var(--win95-gray-dark)]">
@@ -595,7 +598,7 @@ export default function ResearchDossier({
                     onClick={onUpgradeIntent}
                     className="bg-[#800000] text-white font-bold"
                   >
-                    Unlock Pro Intelligence ($49/mo)
+                    Start 7-Day Free Trial — Unlock Pro Intelligence
                   </RetroButton>
                 </div>
               </div>
@@ -611,6 +614,7 @@ export default function ResearchDossier({
         enrichmentData={enrichmentData}
         isProUser={isProUser}
         onUpgradeIntent={onUpgradeIntent}
+        brandSignature={brandSignature}
       />
     </div>
   );

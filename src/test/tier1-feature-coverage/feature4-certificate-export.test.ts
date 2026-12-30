@@ -79,12 +79,12 @@ describe("Feature 4: Certificate Modal & Print Export Defense", () => {
     expect(screen.getByText("Managing Broker / Compliance Officer")).toBeInTheDocument();
   });
 
-  // Test 2: Pro user export authorization
-  it("authorizes print export for Pro users and invokes window.print without triggering upgrade intent", () => {
+  // Test 2: Pro user unbranded export authorization
+  it("authorizes unbranded print export for Pro users and invokes window.print without triggering upgrade intent", () => {
     const onUpgradeIntent = vi.fn();
     const printMock = setupWindowPrintMock("success");
 
-    render(
+    const { container } = render(
       React.createElement(FhaComplianceCertificateModal, {
         isOpen: true,
         onClose: vi.fn(),
@@ -94,6 +94,10 @@ describe("Feature 4: Certificate Modal & Print Export Defense", () => {
         onUpgradeIntent,
       }),
     );
+
+    // Printable sheet strips PLG branding for Pro/Elite
+    const sheet = container.querySelector("#fha-certificate-sheet");
+    expect(sheet?.textContent).not.toMatch(/PropertyListingGenerator\.com/i);
 
     // Button shows "Print / Save as PDF"
     const printButton = screen.getByRole("button", {
@@ -107,12 +111,12 @@ describe("Feature 4: Certificate Modal & Print Export Defense", () => {
     expect(onUpgradeIntent).not.toHaveBeenCalled();
   });
 
-  // Test 3: Free user preview gating
-  it("displays SAMPLE PREVIEW watermark and invokes onUpgradeIntent when free user attempts to print", () => {
+  // Test 3: Free tryout unlocked PLG-branded PDF export
+  it("unlocks PLG-branded PDF print export for free tryout users while offering 7-day Pro trial for unbranded PDFs", () => {
     const onUpgradeIntent = vi.fn();
     const printMock = setupWindowPrintMock("success");
 
-    render(
+    const { container } = render(
       React.createElement(FhaComplianceCertificateModal, {
         isOpen: true,
         onClose: vi.fn(),
@@ -123,19 +127,24 @@ describe("Feature 4: Certificate Modal & Print Export Defense", () => {
       }),
     );
 
-    // Watermark is visible for free users
-    expect(screen.getByText(/SAMPLE PREVIEW/i)).toBeInTheDocument();
-    expect(screen.getByText(/PRO TIER REQUIRED FOR OFFICIAL FILING/i)).toBeInTheDocument();
+    // No blocking SAMPLE PREVIEW watermark
+    expect(screen.queryByText(/SAMPLE PREVIEW/i)).not.toBeInTheDocument();
 
-    // Print button is gated with "Unlock Official PDF (Pro)"
+    // Printable sheet carries PLG branding
+    const sheet = container.querySelector("#fha-certificate-sheet");
+    expect(sheet?.textContent).toMatch(/PropertyListingGenerator\.com/i);
+
+    // Print / Save as PDF works directly for free tryout
     const exportButton = screen.getByRole("button", {
-      name: /Unlock Official PDF \(Pro\)/i,
+      name: /Print \/ Save as PDF/i,
     });
-    expect(exportButton).toBeInTheDocument();
-
-    // Clicking does NOT call window.print, calls onUpgradeIntent instead
     fireEvent.click(exportButton);
-    expect(printMock).not.toHaveBeenCalled();
+    expect(printMock).toHaveBeenCalledTimes(1);
+    expect(onUpgradeIntent).not.toHaveBeenCalled();
+
+    // Top banner offers 7-day Pro trial for unbranded & custom-brokerage PDFs
+    const trialButton = screen.getByRole("button", { name: /Start 7-Day Pro Trial/i });
+    fireEvent.click(trialButton);
     expect(onUpgradeIntent).toHaveBeenCalledTimes(1);
   });
 

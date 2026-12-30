@@ -29,15 +29,14 @@ const SECTIONS: { title: string; body: ReactNode }[] = [
     ),
   },
   {
-    title: "Plans & 7-Day Trial",
+    title: "Free Tryout vs Pro & Elite (7-Day Trial)",
     body: (
       <p>
-        All 11 property types (<span className="font-bold">SFR</span>,{" "}
-        <span className="font-bold">FSBO</span>, <span className="font-bold">ROW</span>,{" "}
-        <span className="font-bold">MF</span>, <span className="font-bold">STR</span>,{" "}
-        <span className="font-bold">MTR</span>, <span className="font-bold">LTR</span>, Estate,
-        Luxury, Commercial, Lease) are included in Pro ($49/mo with a 7-day free trial, card
-        required) and Elite ($99/mo).
+        Try PLG free right on the homepage — no account or plan required — for 5 monthly generations
+        on <span className="font-bold">SFR</span>, <span className="font-bold">FSBO</span>, and{" "}
+        <span className="font-bold">ROW</span> + 1 Pro-tier sample (marked{" "}
+        <span className="font-bold">★</span>). Pro ($49/mo) and Elite ($99/mo) both start with a
+        7-day free trial (card required) and unlock unlimited volume across all 11 property types.
       </p>
     ),
   },

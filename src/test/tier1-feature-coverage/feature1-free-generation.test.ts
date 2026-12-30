@@ -3,17 +3,27 @@
  *
  * Tier 1 Feature Coverage: Feature 1 (Free Generations Flow & Quota Management)
  * Tests:
- * 1. Free quota tracking (10 standard generations, 1 Pro-tier sample)
- * 2. 30-day rolling window calculation (excluding expired generations)
+ * 1. Free quota tracking (5 standard generations/mo, 1 Pro-tier sample/mo)
+ * 2. UTC calendar-month window calculation (excluding prior-month generations)
  * 3. Exclusion of 'error' status properties from quota consumption
  * 4. Anonymous polling completion criteria (transitions & stopPolling on 'complete')
  * 5. Anonymous polling error criteria (transitions & stopPolling on 'error')
  * 6. Polling timeout protection (MAX_FALLBACK_ATTEMPTS = 12)
- * 7. Client-side local quota decrement and localStorage synchronization
+ * 7. Client-side local quota decrement and localStorage synchronization (plg_anonymous_runs_v1)
  */
 import { beforeEach, afterEach, describe, expect, it, vi } from "vitest";
 import { renderHook, act } from "@testing-library/react";
 import { usePropertyPolling } from "@/hooks/usePropertyPolling";
+import {
+  FREE_LIMIT,
+  FREE_PRO_TIER_LIMIT,
+  ANON_RUNS_STORAGE_KEY,
+  LEGACY_USED_STORAGE_KEY as STORAGE_KEY,
+  LEGACY_PRO_TIER_USED_STORAGE_KEY as PRO_TIER_STORAGE_KEY,
+  getUtcMonthWindow,
+  getAnonymousMonthlyUsage,
+  saveAnonymousRun,
+} from "@/lib/anonymousRuns";
 import { setupLocalStorageMock, restoreBrowserMocks } from "@/test/mocks/browser";
 import {
   mockCompleteProperty,
@@ -22,13 +32,6 @@ import {
   mockErrorProperty,
   mockPendingProperty,
 } from "@/test/mocks/fixtures";
-
-// Constants from business logic (receive-property and RetroGenerator)
-const FREE_LIMIT = 10;
-const FREE_PRO_TIER_LIMIT = 1;
-const FREE_WINDOW_DAYS = 30;
-const STORAGE_KEY = "plg_generations_used";
-const PRO_TIER_STORAGE_KEY = "plg_pro_tier_generations_used";
 
 // Mock Supabase module
 const mockSelect = vi.fn();
@@ -113,7 +116,10 @@ describe("Feature 1: Free Generation & Quota Management", () => {
   });
 
   // Test 1: Free quota tracking limits
-  it("tracks and enforces free tier generation caps (10 free standard, 1 pro-tier sample)", () => {
+  it("tracks and enforces free tier generation caps (5 free/mo, 1 pro-tier sample/mo)", () => {
+    expect(FREE_LIMIT).toBe(5);
+    expect(FREE_PRO_TIER_LIMIT).toBe(1);
+
     // Pure function representing the quota check rule in receive-property
     function checkQuota({
       standardCount,
@@ -138,19 +144,19 @@ describe("Feature 1: Free Generation & Quota Management", () => {
       allowed: true,
     });
 
-    // 9 generations: 10th generation allowed
-    expect(checkQuota({ standardCount: 9, proTierCount: 0, isProTierRequest: false })).toEqual({
+    // 4 generations: 5th generation allowed
+    expect(checkQuota({ standardCount: 4, proTierCount: 0, isProTierRequest: false })).toEqual({
       allowed: true,
     });
 
-    // 10 generations: standard blocked
-    expect(checkQuota({ standardCount: 10, proTierCount: 0, isProTierRequest: false })).toEqual({
+    // 5 generations: 6th standard blocked
+    expect(checkQuota({ standardCount: 5, proTierCount: 0, isProTierRequest: false })).toEqual({
       allowed: false,
       error: "free_limit_exceeded",
     });
 
-    // 11 generations: standard blocked
-    expect(checkQuota({ standardCount: 11, proTierCount: 0, isProTierRequest: false })).toEqual({
+    // 6 generations: standard blocked
+    expect(checkQuota({ standardCount: 6, proTierCount: 0, isProTierRequest: false })).toEqual({
       allowed: false,
       error: "free_limit_exceeded",
     });
@@ -167,44 +173,24 @@ describe("Feature 1: Free Generation & Quota Management", () => {
     });
   });
 
-  // Test 2: 30-day rolling window calculation
-  it("calculates 30-day rolling window cutoff and excludes generations older than 30 days", () => {
-    const referenceNow = new Date("2026-11-16T12:00:00.000Z").getTime();
+  // Test 2: UTC calendar-month window calculation
+  it("calculates UTC calendar-month window cutoff and excludes prior-month generations", () => {
+    const referenceNow = new Date("2026-11-16T12:00:00.000Z");
     vi.setSystemTime(referenceNow);
 
-    const windowMs = FREE_WINDOW_DAYS * 86400_000;
-    const cutoffDate = new Date(referenceNow - windowMs);
+    const { monthBucket, monthStartIso } = getUtcMonthWindow(referenceNow);
+    expect(monthBucket).toBe("2026-11");
+    expect(monthStartIso).toBe("2026-11-01T00:00:00.000Z");
 
-    function isWithinWindow(createdAtStr: string): boolean {
-      const createdAt = new Date(createdAtStr).getTime();
-      return createdAt >= cutoffDate.getTime();
-    }
-
-    // Created 31 days ago: outside window
-    const date31DaysAgo = new Date(referenceNow - 31 * 86400_000).toISOString();
-    expect(isWithinWindow(date31DaysAgo)).toBe(false);
-
-    // Created 30 days ago minus 1 second: outside window
-    const date30Days1SecAgo = new Date(referenceNow - 30 * 86400_000 - 1000).toISOString();
-    expect(isWithinWindow(date30Days1SecAgo)).toBe(false);
-
-    // Created exactly at cutoff: inside window
-    expect(isWithinWindow(cutoffDate.toISOString())).toBe(true);
-
-    // Created 15 days ago: inside window
-    const date15DaysAgo = new Date(referenceNow - 15 * 86400_000).toISOString();
-    expect(isWithinWindow(date15DaysAgo)).toBe(true);
-
-    // Filter list of historical generation timestamps
     const sampleGenerations = [
-      { id: "1", created_at: date31DaysAgo },
-      { id: "2", created_at: date31DaysAgo },
-      { id: "3", created_at: date15DaysAgo },
-      { id: "4", created_at: new Date(referenceNow - 3600_000).toISOString() },
+      { id: "1", created_at: "2026-10-31T23:59:59.999Z" },
+      { id: "2", created_at: "2026-10-15T12:00:00.000Z" },
+      { id: "3", created_at: "2026-11-01T00:00:00.000Z" },
+      { id: "4", created_at: "2026-11-16T11:00:00.000Z" },
     ];
 
-    const activeCount = sampleGenerations.filter((g) => isWithinWindow(g.created_at)).length;
-    expect(activeCount).toBe(2); // Only recent two count
+    const activeCount = sampleGenerations.filter((g) => g.created_at >= monthStartIso).length;
+    expect(activeCount).toBe(2);
   });
 
   // Test 3: Error status exclusion from quota limits
@@ -345,44 +331,52 @@ describe("Feature 1: Free Generation & Quota Management", () => {
   });
 
   // Test 7: Client-side local quota decrement and localStorage synchronization
-  it("decrements local quota and synchronizes with localStorage for anonymous users", () => {
+  it("decrements local quota and synchronizes plg_anonymous_runs_v1 and quota mirrors for anonymous users", () => {
+    const referenceNow = new Date("2026-11-16T12:00:00.000Z");
+    vi.setSystemTime(referenceNow);
+
     const storage = window.localStorage;
-
-    // Initially 0 used => 10 left
-    let generationsUsed = Number(storage.getItem(STORAGE_KEY) || 0);
-    let proTierUsed = Number(storage.getItem(PRO_TIER_STORAGE_KEY) || 0);
-
     const calcLeft = (used: number) => Math.max(0, FREE_LIMIT - used);
     const calcProLeft = (used: number) => Math.max(0, FREE_PRO_TIER_LIMIT - used);
 
-    expect(generationsUsed).toBe(0);
-    expect(calcLeft(generationsUsed)).toBe(10);
-    expect(calcProLeft(proTierUsed)).toBe(1);
+    const initial = getAnonymousMonthlyUsage([], referenceNow);
+    expect(initial.used).toBe(0);
+    expect(calcLeft(initial.used)).toBe(5);
+    expect(calcProLeft(initial.proTierUsed)).toBe(1);
 
-    // Simulate 1st generation (standard property)
-    generationsUsed += 1;
-    storage.setItem(STORAGE_KEY, String(generationsUsed));
-
+    // Save 1st standard run (strips perplexity_raw_response)
+    const afterFirst = saveAnonymousRun({
+      propertyId: "prop-anon-1",
+      address: "100 Oak St, Austin, TX",
+      propertyType: "sfr",
+      createdAt: "2026-11-16T10:00:00.000Z",
+      property: null,
+      copies: { mls: "MLS 1", social: "Soc 1", email: "Email 1" },
+      enrichmentData: {
+        walkability_score: 75,
+        perplexity_raw_response: { big: "blob" },
+      },
+    });
+    expect(afterFirst).toHaveLength(1);
+    expect(afterFirst[0].enrichmentData?.perplexity_raw_response).toBeUndefined();
+    expect(storage.getItem(ANON_RUNS_STORAGE_KEY)).toBeTruthy();
     expect(storage.getItem(STORAGE_KEY)).toBe("1");
-    expect(calcLeft(Number(storage.getItem(STORAGE_KEY)))).toBe(9);
+    expect(calcLeft(Number(storage.getItem(STORAGE_KEY)))).toBe(4);
     expect(calcProLeft(Number(storage.getItem(PRO_TIER_STORAGE_KEY)))).toBe(1);
 
-    // Simulate 2nd generation (pro-tier property: 'luxury')
-    generationsUsed += 1;
-    proTierUsed += 1;
-    storage.setItem(STORAGE_KEY, String(generationsUsed));
-    storage.setItem(PRO_TIER_STORAGE_KEY, String(proTierUsed));
-
-    expect(calcLeft(Number(storage.getItem(STORAGE_KEY)))).toBe(8);
+    // Save 2nd run as Pro-tier sample ('lux')
+    saveAnonymousRun({
+      propertyId: "prop-anon-2",
+      address: "200 Estate Dr, Austin, TX",
+      propertyType: "lux",
+      createdAt: "2026-11-16T11:00:00.000Z",
+      property: null,
+      copies: { mls: "MLS 2", social: "Soc 2", email: "Email 2" },
+      enrichmentData: null,
+    });
+    expect(storage.getItem(STORAGE_KEY)).toBe("2");
+    expect(storage.getItem(PRO_TIER_STORAGE_KEY)).toBe("1");
+    expect(calcLeft(Number(storage.getItem(STORAGE_KEY)))).toBe(3);
     expect(calcProLeft(Number(storage.getItem(PRO_TIER_STORAGE_KEY)))).toBe(0);
-
-    // Simulate remaining 8 generations used
-    generationsUsed = 10;
-    storage.setItem(STORAGE_KEY, String(generationsUsed));
-
-    expect(calcLeft(Number(storage.getItem(STORAGE_KEY)))).toBe(0);
-    // Boundary: cannot be negative
-    generationsUsed = 12;
-    expect(calcLeft(generationsUsed)).toBe(0);
   });
 });

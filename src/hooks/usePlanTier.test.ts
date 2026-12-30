@@ -235,4 +235,49 @@ describe("usePlanTier hook", () => {
     expect(result.current.plan).toBe("pro");
     expect(result.current.isProUser).toBe(true);
   });
+
+  it("reports loading: true and plan: 'free' synchronously when user transitions from null to Pro user before async fetch resolves", async () => {
+    let resolveSubQuery!: (val: { data: unknown; error: null }) => void;
+    mockLimit.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveSubQuery = resolve;
+        }),
+    );
+
+    const { result, rerender } = renderHook(({ user }) => usePlanTier(user), {
+      initialProps: { user: null as User | null },
+    });
+
+    expect(result.current.loading).toBe(false);
+    expect(result.current.isLoading).toBe(false);
+    expect(result.current.plan).toBe("free");
+
+    const proUser = {
+      id: "user_pro_transition",
+      app_metadata: {},
+      user_metadata: {},
+    } as unknown as User;
+
+    rerender({ user: proUser });
+
+    // On the exact synchronous render with the new user, loading MUST be true (no stale false race)
+    expect(result.current.loading).toBe(true);
+    expect(result.current.isLoading).toBe(true);
+    expect(result.current.plan).toBe("free");
+    expect(result.current.isProUser).toBe(false);
+
+    resolveSubQuery({
+      data: [{ plan: "pro_monthly", status: "active" }],
+      error: null,
+    });
+
+    await waitFor(() => {
+      expect(result.current.loading).toBe(false);
+    });
+
+    expect(result.current.isLoading).toBe(false);
+    expect(result.current.plan).toBe("pro");
+    expect(result.current.isProUser).toBe(true);
+  });
 });

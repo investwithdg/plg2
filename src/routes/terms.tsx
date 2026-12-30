@@ -37,7 +37,7 @@ function TermsPage() {
             </div>
           </div>
           <div className="p-4 bg-card text-win95-12 space-y-4 leading-relaxed">
-            <p className="text-win95-11 text-muted-foreground">Effective Date: June 29, 2026</p>
+            <p className="text-win95-11 text-muted-foreground">Effective Date: December 29, 2026</p>
 
             <p>
               Welcome to PropertyListingGenerator.com ("PLG," "we," "us," or "our"). By accessing or
@@ -47,46 +47,63 @@ function TermsPage() {
 
             <Section title="1. Acceptance of Terms">
               <p>
-                By creating an account, accessing, or using PLG, you confirm that you are at least
-                18 years old and agree to these Terms and our Privacy Policy. We may update these
-                Terms at any time; continued use after changes constitutes acceptance.
+                By using PLG (including trying the generator without an account) or creating an
+                account, you confirm that you are at least 18 years old and agree to these Terms and
+                our Privacy Policy. We may update these Terms at any time; continued use after
+                changes constitutes acceptance.
               </p>
             </Section>
 
-            <Section title="2. Service Description">
+            <Section title="2. Service Description & Free Tryouts">
               <p>
                 PLG is an AI-powered real estate listing copy generator. You provide a property
                 address or listing URL, and PLG researches the property and generates FHA-compliant
-                MLS descriptions, social media posts, and email copy. All generated content is
-                designed to comply with Fair Housing Act guidelines, though you should always review
-                output before publishing.
+                MLS descriptions, social media posts, email copy, and a printable FHA Compliance
+                Certificate. All generated content is designed to comply with Fair Housing Act
+                guidelines, though you should always review output before publishing.
+              </p>
+              <p>
+                PLG does not offer a separate formal "Free Plan" account tier. Anyone may try the
+                generator free directly on the home page without creating an account, subject to
+                monthly usage limits of 5 generations per UTC calendar month across Single Family
+                Residential (SFR), For Sale By Owner (FSBO), and Row/Townhouse (ROW), plus 1
+                Pro-tier property type sample per UTC calendar month. Free tryout limits are
+                enforced using Cloudflare Turnstile security checks, a browser visitor cookie (
+                <code className="text-win95-11">plg_anon_id</code>), and hashed IP/network
+                identifiers. You may not attempt to bypass these limits (for example, by clearing
+                cookies, spoofing headers, or using automated scripts).
               </p>
             </Section>
 
-            <Section title="3. User Accounts">
+            <Section title="3. User Accounts & Authentication">
               <p>
-                Account creation and authentication are handled through Supabase. You are
-                responsible for maintaining the confidentiality of your credentials. You agree to
-                provide accurate information and to notify us immediately of any unauthorized
-                access. We reserve the right to suspend or terminate accounts that violate these
-                Terms.
+                Signing in is optional for trying the generator and required to sync listing history
+                across devices or subscribe to a paid plan. Account creation and authentication are
+                handled through Supabase using Google OAuth, passwordless magic links, or email and
+                password. You are responsible for maintaining the confidentiality of your
+                credentials and magic links. You agree to provide accurate information and to notify
+                us immediately of any unauthorized access. We reserve the right to suspend or
+                terminate accounts that violate these Terms.
               </p>
             </Section>
 
-            <Section title="4. Subscription Plans and Billing">
+            <Section title="4. Subscription Plans, Trials, and Billing">
               <p>
-                PLG offers paid subscription plans: <strong>Pro</strong> (including a 7-day free
-                trial with a valid payment method, then unlimited generations across all 11 property
-                types, Research+ intelligence, and listing history) and <strong>Elite</strong>{" "}
-                (adding Vision+ photo analysis, Brand Voice, and static API keys). Plans are
-                available monthly or annually.
+                PLG offers two paid subscription plans: <strong>Pro</strong> (unlimited generations
+                across all 11 property types, full Research+ market and neighborhood intelligence,
+                unbranded and custom-brokerage FHA compliance PDFs, cloud listing history, and
+                Claude MCP access) and <strong>Elite</strong> (everything in Pro plus Vision+ photo
+                analysis, custom Brand Voice, and static API keys). Paid plans are available monthly
+                or annually.
               </p>
               <p>
-                Payments are processed by <strong>Stripe</strong>. By subscribing to Pro, you
-                authorize us to charge your payment method on a recurring basis. You may cancel at
-                any time; access continues through the end of the current billing period. Refunds
-                are handled in accordance with our refund policy. Prices may change with 30 days'
-                notice.
+                First-time Pro and Elite subscribers receive a 7-day free trial (valid payment
+                method required). Payments are processed by <strong>Stripe</strong>. By starting a
+                trial or subscribing to Pro or Elite, you authorize us to charge your payment method
+                on a recurring basis once any applicable trial ends unless you cancel beforehand.
+                You may cancel at any time; access continues through the end of the current billing
+                period. Refunds are handled in accordance with our refund policy. Prices may change
+                with 30 days' notice.
               </p>
             </Section>
 
@@ -113,11 +130,19 @@ function TermsPage() {
               </ul>
             </Section>
 
-            <Section title="6. Intellectual Property">
+            <Section title="6. Intellectual Property & Listing Data License">
               <p>
                 <strong>Your content:</strong> You own the listing copy generated by PLG using your
                 inputs. You may use, modify, and publish the generated content for any lawful
                 purpose.
+              </p>
+              <p>
+                <strong>Listing data license:</strong> By submitting property addresses, listing
+                URLs, property details, or photos to PLG (whether during an anonymous tryout or
+                while signed in), you grant PLG a worldwide, non-exclusive, royalty-free license to
+                host, process, retain, and use that listing data and resulting outputs to deliver
+                the service, enforce Fair Housing compliance and usage limits, and train, evaluate,
+                and improve PLG's AI models and products.
               </p>
               <p>
                 <strong>Our content:</strong> The PLG name, logo, website design, underlying
@@ -186,17 +211,37 @@ function TermsPage() {
               </p>
             </Section>
 
-            <Section title="11. Data Processing">
-              <p>PLG uses the following third-party services to deliver its functionality:</p>
+            <Section title="11. Data Processing & Third-Party Providers">
+              <p>
+                PLG uses the following third-party services to deliver and protect its
+                functionality:
+              </p>
               <ul className="list-disc ml-6 space-y-1">
                 <li>
-                  <strong>Supabase</strong> — authentication, database, and edge functions
+                  <strong>OpenAI</strong> — generating MLS, social, and email listing copy, Vision+
+                  photo analysis, and Fair Housing Act compliance checks
                 </li>
                 <li>
-                  <strong>Stripe</strong> — payment processing and subscription management
+                  <strong>Perplexity</strong> — property research, listing extraction, and Research+
+                  market and neighborhood enrichment
                 </li>
                 <li>
-                  <strong>AI providers</strong> — for generating listing copy
+                  <strong>Google Maps &amp; Google Places</strong> — address autocomplete,
+                  geocoding, and nearby amenity lookups
+                </li>
+                <li>
+                  <strong>Cloudflare Turnstile</strong> — automated bot detection and security
+                  verification for anonymous tryouts and account registration
+                </li>
+                <li>
+                  <strong>Supabase</strong> — authentication (Google OAuth, magic links, and email
+                  accounts), database storage, and edge functions
+                </li>
+                <li>
+                  <strong>Stripe</strong> — payment processing, trials, and subscription management
+                </li>
+                <li>
+                  <strong>PostHog</strong> — product analytics
                 </li>
               </ul>
               <p>
