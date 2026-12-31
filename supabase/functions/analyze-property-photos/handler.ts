@@ -50,8 +50,7 @@ export interface AnalyzePropertyPhotosDeps {
   /** null when no such property row exists. */
   getPropertyOwner: (propertyId: string) => Promise<{ userId: string | null } | null>;
   getUserPlan: (userId: string) => Promise<PlanTier>;
-  listPendingPhotos: (propertyId: string, limit: number) => Promise<PendingPhoto[]>;
-  markPhotoAnalyzing: (photoId: string) => Promise<boolean>;
+  claimPendingPhotos: (propertyId: string, limit: number, userId: string) => Promise<PendingPhoto[]>;
   createSignedUrl: (storagePath: string, expiresInSeconds: number) => Promise<string | null>;
   /** Raw transport only — the prompt/schema are built here so they stay unit-testable. */
   callVisionModel: (requestBody: Record<string, unknown>) => Promise<VisionResponse>;
@@ -89,7 +88,7 @@ export async function analyzePendingPhotos(
   userId: string,
   deps: AnalyzePropertyPhotosDeps,
 ): Promise<AnalyzeResult> {
-  const photos = await deps.listPendingPhotos(propertyId, MAX_PHOTOS_PER_LISTING);
+  const photos = await deps.claimPendingPhotos(propertyId, MAX_PHOTOS_PER_LISTING, userId);
   if (photos.length === 0) {
     deps.log("no_pending_photos", { propertyId });
     return { processed: 0, failed: 0 };
@@ -102,8 +101,6 @@ export async function analyzePendingPhotos(
           !/^[A-Za-z0-9_-][A-Za-z0-9_.-]*$/.test(photo.storagePath.slice(prefix.length))) {
         return { ok: false };
       }
-      // Only the worker winning the pending -> analyzing update may sign or write.
-      if (!(await deps.markPhotoAnalyzing(photo.id))) return { ok: false };
       try {
         const signedUrl = await deps.createSignedUrl(
           photo.storagePath,

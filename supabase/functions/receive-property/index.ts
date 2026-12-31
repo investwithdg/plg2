@@ -4,8 +4,8 @@
 // while active/trialing Pro & Elite subscribers are unlimited, dedupes recent requests,
 // creates the property row, and dispatches process-property.
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
-import { z } from "https://deno.land/x/zod@v3.22.4/mod.ts";
+import { createClient, type SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { z } from "npm:zod@4.6.7";
 import { getCorsHeaders } from "../_shared/cors.ts";
 import { resolvePlanTier } from "../_shared/planTier.ts";
 
@@ -238,7 +238,7 @@ serve(async (req) => {
   let anonymousUsageKey: string | null = null;
   let anonymousUsageReserved = false;
   let proTierRequest = false;
-  let supabase: ReturnType<typeof createClient> | null = null;
+  let supabase: SupabaseClient | null = null;
 
   async function refundReservedAnonymousUsage(reason: string) {
     if (!anonymousUsageReserved || !anonymousUsageKey || !supabase) return;
@@ -306,7 +306,7 @@ serve(async (req) => {
         {
           success: false,
           error: "Invalid input",
-          details: parsed.error.errors,
+          details: parsed.error.issues,
         },
         400,
       );

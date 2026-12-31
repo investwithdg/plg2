@@ -3,7 +3,7 @@
  *
  * Elite-only "Agent Brand Voice & Guidelines" editor for the User Hub.
  * Saves tone, banned words, and a brokerage signature to brand_profiles;
- * process-property merges these into the copy prompt for Elite users.
+ * only recognized styles and individual excluded words enter the copy context.
  */
 import { useEffect, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
@@ -79,26 +79,26 @@ export default function BrandVoicePanel({ userId, plan }: BrandVoicePanelProps) 
     <RetroWindow title="Agent Brand Voice & Guidelines" showControls={false} className="w-full">
       <div className="win95-inset bg-[var(--win95-gray)] text-black p-4 space-y-3">
         <p className="text-win95-11 text-slate-700">
-          Elite only: PLG blends these into every listing it writes for you.
+          Elite can customize listing style and add a brokerage signature to certificates.
         </p>
 
         <div className="space-y-1">
           <label className="text-[10px] font-bold uppercase text-muted-foreground block">
-            Tone & style directive
+            Style keywords
           </label>
           <textarea
             value={tone}
             onChange={(e) => setTone(e.target.value)}
             disabled={loading}
             rows={3}
-            placeholder="e.g. Warm and confident, never salesy. Short sentences. Always mention walkability."
+            placeholder="e.g. warm, confident, short sentences"
             className="win95-inset bg-white w-full p-2 text-win95-12 resize-y"
           />
         </div>
 
         <div className="space-y-1">
           <label className="text-[10px] font-bold uppercase text-muted-foreground block">
-            Banned words (comma-separated)
+            Words to avoid (single words separated by commas)
           </label>
           <input
             value={bannedWords}
@@ -111,7 +111,7 @@ export default function BrandVoicePanel({ userId, plan }: BrandVoicePanelProps) 
 
         <div className="space-y-1">
           <label className="text-[10px] font-bold uppercase text-muted-foreground block">
-            Brokerage signature line
+            Brokerage signature for certificates
           </label>
           <input
             value={signature}

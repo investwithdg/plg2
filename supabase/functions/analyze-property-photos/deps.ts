@@ -1,8 +1,8 @@
 // Real (Supabase-backed) implementation of AnalyzePropertyPhotosDeps. Kept separate from
 // handler.ts so the request-handling, plan-gating, prompt-building and parsing logic can be
 // unit-tested without resolving supabase-js. Mirrors manage-api-keys/deps.ts.
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
-import { z } from "https://deno.land/x/zod@v3.22.4/mod.ts";
+import { createClient, type SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { z } from "npm:zod@4.6.7";
 import { resolvePlanTier, type PlanTier } from "../_shared/planTier.ts";
 import { VISION_MODEL } from "../_shared/photoAnalysis.ts";
 import type {
@@ -26,7 +26,7 @@ function serviceClient() {
 
 // property_photos isn't in the generated Database types yet (same situation as api_keys in
 // manage-api-keys/deps.ts and mls_rules in mcp/deps.ts) — use the repo's established escape hatch.
-function photosTable(supabase: ReturnType<typeof createClient>) {
+function photosTable(supabase: SupabaseClient) {
   return supabase.from("property_photos" as never) as any;
 }
 
@@ -52,7 +52,7 @@ export function defaultDeps(): AnalyzePropertyPhotosDeps {
         return {
           ok: false,
           message: "Provide a valid 'propertyId'.",
-          details: parsed.error.errors,
+          details: parsed.error.issues,
         };
       }
       return { ok: true, propertyId: parsed.data.propertyId };
@@ -89,26 +89,15 @@ export function defaultDeps(): AnalyzePropertyPhotosDeps {
       return resolvePlanTier(data);
     },
 
-    async listPendingPhotos(propertyId, limit): Promise<PendingPhoto[]> {
-      const { data, error } = await photosTable(supabase)
-        .select("id, storage_path")
-        .eq("property_id", propertyId)
-        .eq("status", "pending")
-        .order("created_at", { ascending: true })
-        .limit(limit);
+    async claimPendingPhotos(propertyId, limit, userId): Promise<PendingPhoto[]> {
+      const { data, error } = await supabase.rpc("claim_listing_photos", {
+        listing: propertyId, owner_id: userId, batch_limit: limit,
+      });
       if (error) throw new Error(error.message);
-      return (data ?? []).map((row: Record<string, unknown>) => ({
-        id: row.id as string,
-        storagePath: row.storage_path as string,
+      return (data ?? []).map((row: {id: string; storage_path: string}) => ({
+        id: row.id,
+        storagePath: row.storage_path,
       }));
-    },
-
-    async markPhotoAnalyzing(photoId) {
-      const { data, error } = await photosTable(supabase)
-        .update({ status: "analyzing" }).eq("id", photoId).eq("status", "pending")
-        .select("id").maybeSingle();
-      if (error) throw new Error(error.message);
-      return Boolean(data);
     },
 
     async createSignedUrl(storagePath, expiresInSeconds) {

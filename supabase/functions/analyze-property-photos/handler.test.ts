@@ -39,8 +39,7 @@ function fakeDeps(overrides: Partial<AnalyzePropertyPhotosDeps> = {}): AnalyzePr
     verifyCaller: async () => ({ ok: true, userId: "user-1" }),
     getPropertyOwner: async () => ({ userId: "user-1" }),
     getUserPlan: async () => "elite",
-    listPendingPhotos: async () => [{ id: "photo-1", storagePath: `user-1/${PROPERTY_ID}/a.jpg` }],
-    markPhotoAnalyzing: async () => true,
+    claimPendingPhotos: async () => [{ id: "photo-1", storagePath: `user-1/${PROPERTY_ID}/a.jpg` }],
     createSignedUrl: async (path) => `https://signed.example/${path}?token=abc`,
     callVisionModel: async () => ({ content: GOOD_RESPONSE, inputTokens: 900, outputTokens: 60 }),
     markPhotoComplete: async () => {},
@@ -217,7 +216,7 @@ Deno.test("handleRequest: 403s when the caller does not own the property, and an
   let listed = false;
   const deps = fakeDeps({
     getPropertyOwner: async () => ({ userId: "someone-else" }),
-    listPendingPhotos: async () => {
+    claimPendingPhotos: async () => {
       listed = true;
       return [];
     },
@@ -296,7 +295,7 @@ Deno.test("analyzePendingPhotos: never asks for more than 5 photos, with short-l
   const limits: number[] = [];
   const expiries: number[] = [];
   const deps = fakeDeps({
-    listPendingPhotos: async (_id, limit) => {
+    claimPendingPhotos: async (_id, limit) => {
       limits.push(limit);
       return photos(3);
     },
@@ -317,7 +316,7 @@ Deno.test("analyzePendingPhotos: one bad photo is isolated — the rest still co
   const completed: string[] = [];
   const errored: Array<{ id: string; message: string }> = [];
   const deps = fakeDeps({
-    listPendingPhotos: async () => photos(3),
+    claimPendingPhotos: async () => photos(3),
     callVisionModel: async (body) => {
       const url = (body as any).messages[1].content[1].image_url.url as string;
       if (url.includes("/2.jpg")) throw new Error("OpenAI vision failed [500]: boom");
@@ -342,7 +341,7 @@ Deno.test("analyzePendingPhotos: one bad photo is isolated — the rest still co
 Deno.test("analyzePendingPhotos: an unparseable vision response errors only that photo", async () => {
   const errored: string[] = [];
   const deps = fakeDeps({
-    listPendingPhotos: async () => photos(2),
+    claimPendingPhotos: async () => photos(2),
     callVisionModel: async (body) => {
       const url = (body as any).messages[1].content[1].image_url.url as string;
       return url.includes("/1.jpg")
@@ -375,7 +374,7 @@ Deno.test("analyzePendingPhotos: a missing signed URL fails that photo without c
 Deno.test("analyzePendingPhotos: no pending photos -> no work, no regeneration", async () => {
   let reprocessed = 0;
   const deps = fakeDeps({
-    listPendingPhotos: async () => [],
+    claimPendingPhotos: async () => [],
     triggerReprocess: async () => {
       reprocessed++;
     },
@@ -388,7 +387,7 @@ Deno.test("analyzePendingPhotos: no pending photos -> no work, no regeneration",
 Deno.test("analyzePendingPhotos: triggers exactly ONE regeneration when at least one photo succeeds", async () => {
   const reprocessed: string[] = [];
   const deps = fakeDeps({
-    listPendingPhotos: async () => photos(4),
+    claimPendingPhotos: async () => photos(4),
     triggerReprocess: async (id) => {
       reprocessed.push(id);
     },
@@ -401,7 +400,7 @@ Deno.test("analyzePendingPhotos: triggers exactly ONE regeneration when at least
 Deno.test("analyzePendingPhotos: no regeneration when every photo failed", async () => {
   let reprocessed = 0;
   const deps = fakeDeps({
-    listPendingPhotos: async () => photos(2),
+    claimPendingPhotos: async () => photos(2),
     callVisionModel: async () => {
       throw new Error("nope");
     },
@@ -417,7 +416,7 @@ Deno.test("analyzePendingPhotos: no regeneration when every photo failed", async
 Deno.test("analyzePendingPhotos: records one aggregated gpt-4o-mini cost line for the batch", async () => {
   const costs: Array<{ propertyId: string; userId: string; usage: Record<string, number> }> = [];
   const deps = fakeDeps({
-    listPendingPhotos: async () => photos(2),
+    claimPendingPhotos: async () => photos(2),
     callVisionModel: async () => ({
       content: GOOD_RESPONSE,
       inputTokens: 1_000_000,
@@ -450,35 +449,35 @@ Deno.test("analyzePendingPhotos: a failed cost insert or reprocess dispatch stil
   assertEquals(result, { processed: 1, failed: 0 });
 });
 
-Deno.test("analyzePendingPhotos: marks each photo 'analyzing' before calling the model", async () => {
-  const order: string[] = [];
+Deno.test("Only the winning batch runs vision and regenerates the listing", async () => {
+  let claimed = false;
+  let calls = 0;
+  let regenerations = 0;
   const deps = fakeDeps({
-    listPendingPhotos: async () => photos(1),
-    markPhotoAnalyzing: async (id) => {
-      order.push(`analyzing:${id}`);
-      return true;
+    claimPendingPhotos: async (listing, limit, owner) => {
+      assertEquals([listing, limit, owner], [PROPERTY_ID, 5, "user-1"]);
+      if (claimed) return [];
+      claimed = true;
+      return photos(3);
     },
     callVisionModel: async () => {
-      order.push("vision");
-      return { content: GOOD_RESPONSE, inputTokens: 1, outputTokens: 1 };
+      calls++;
+      return {content: GOOD_RESPONSE, inputTokens: 1, outputTokens: 1};
     },
-    markPhotoComplete: async (id) => {
-      order.push(`complete:${id}`);
-    },
+    triggerReprocess: async () => { regenerations++; },
   });
-  await analyzePendingPhotos(PROPERTY_ID, "user-1", deps);
-  assertEquals(order, ["analyzing:photo-1", "vision", "complete:photo-1"]);
+  await Promise.all([1,2].map(() => analyzePendingPhotos(PROPERTY_ID, "user-1", deps)));
+  assertEquals([calls, regenerations], [3,1]);
 });
 
-Deno.test("rejects out-of-folder photos and lost claims before signing", async () => {
+Deno.test("rejects out-of-folder photos before signing even if a bad row is returned", async () => {
   let signed = 0;
   const deps = fakeDeps({
-    listPendingPhotos: async () => [
+    claimPendingPhotos: async () => [
       {id:"1",storagePath:"other/"+PROPERTY_ID+"/a.jpg"},
       {id:"2",storagePath:"user-1/"+PROPERTY_ID+"/../a.jpg"},
-      {id:"3",storagePath:"user-1/"+PROPERTY_ID+"/a.jpg"},
+      {id:"3",storagePath:"user-1/another-property/a.jpg"},
     ],
-    markPhotoAnalyzing: async (id) => id !== "3",
     createSignedUrl: async () => {signed++; return null;},
   });
   await analyzePendingPhotos(PROPERTY_ID,"user-1",deps);

@@ -1,6 +1,7 @@
+import { brandPreferencesForCopy } from "../_shared/brandPreferences.ts";
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
-import { z } from "https://deno.land/x/zod@v3.22.4/mod.ts";
+import { createClient, type SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { z } from "npm:zod@4.6.7";
 import { getCorsHeaders } from "../_shared/cors.ts";
 import { getProfile } from "../_shared/propertyProfiles.ts";
 import {
@@ -76,7 +77,7 @@ function log(propertyId: string, step: string, data?: Record<string, unknown>) {
 }
 
 async function updateStep(
-  supabase: ReturnType<typeof createClient>,
+  supabase: SupabaseClient,
   propertyId: string,
   step: string,
   status?: string,
@@ -108,7 +109,7 @@ export function isValidAmenityList(amenities: unknown): boolean {
 }
 
 async function getCachedEnrichment(
-  supabase: ReturnType<typeof createClient>,
+  supabase: SupabaseClient,
   address: string,
   propertyId: string,
   propertyType?: string,
@@ -153,7 +154,7 @@ async function getCachedEnrichment(
 }
 
 async function setCachedEnrichment(
-  supabase: ReturnType<typeof createClient>,
+  supabase: SupabaseClient,
   address: string,
   parsed: Record<string, unknown>,
   raw: unknown,
@@ -212,7 +213,7 @@ function pruneEmpty(value: unknown): unknown {
  * Never throws — a photo lookup problem must not fail the whole listing generation.
  */
 async function loadPhotoFeatures(
-  supabase: ReturnType<typeof createClient>,
+  supabase: SupabaseClient,
   propertyId: string,
   owner: string | null,
 ): Promise<ReturnType<typeof aggregatePhotoAnalyses>> {
@@ -594,10 +595,7 @@ async function process(propertyId: string, reason?: string) {
       if (resolvePlanTier(subs) === "elite") {
         const { data: brand } = await supabase.from("brand_profiles").select("tone, banned_words")
           .eq("user_id", property.user_id).maybeSingle();
-        if (brand) brandPreferences = {
-          tone: sanitizeForLLM(brand.tone || "").slice(0, 150),
-          avoid: (brand.banned_words ?? []).slice(0, 30).map((w: string) => sanitizeForLLM(w).slice(0, 50)),
-        };
+        if (brand) brandPreferences = brandPreferencesForCopy(brand.tone, brand.banned_words);
       }
     }
     const context = JSON.stringify(

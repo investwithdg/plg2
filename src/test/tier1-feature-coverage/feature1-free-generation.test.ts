@@ -8,7 +8,7 @@
  * 3. Exclusion of 'error' status properties from quota consumption
  * 4. Anonymous polling completion criteria (transitions & stopPolling on 'complete')
  * 5. Anonymous polling error criteria (transitions & stopPolling on 'error')
- * 6. Polling timeout protection (MAX_FALLBACK_ATTEMPTS = 12)
+ * 6. Polling timeout protection (MAX_FALLBACK_ATTEMPTS = 60)
  * 7. Client-side local quota decrement and localStorage synchronization (plg_anonymous_runs_v1)
  */
 import { beforeEach, afterEach, describe, expect, it, vi } from "vitest";
@@ -34,6 +34,7 @@ import {
 } from "@/test/mocks/fixtures";
 
 // Mock Supabase module
+const mockGuestResult = vi.fn();
 const mockSelect = vi.fn();
 const mockEq = vi.fn();
 const mockGte = vi.fn();
@@ -49,6 +50,7 @@ let realtimeCallback: ((payload: { new: Record<string, unknown> }) => void) | nu
 vi.mock("@/integrations/supabase/client", () => {
   return {
     supabase: {
+      rpc: (...args: unknown[]) => mockGuestResult(...args),
       from: vi.fn((table: string) => {
         return {
           select: (...args: unknown[]) => {
@@ -113,6 +115,38 @@ describe("Feature 1: Free Generation & Quota Management", () => {
   afterEach(() => {
     vi.useRealTimers();
     restoreBrowserMocks();
+  });
+
+  it("loads guest copy only through the scoped receipt without a research or table request", async () => {
+    mockGuestResult.mockResolvedValueOnce({
+      data: { property: mockCompleteProperty, copies: mockCopyGenerations },
+      error: null,
+    });
+    const { result } = renderHook(() => usePropertyPolling("listing-id", "one-hour-receipt"));
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(mockGuestResult).toHaveBeenCalledWith("guest_result", {
+      listing: "listing-id",
+      token: "one-hour-receipt",
+    });
+    expect(result.current.status).toBe("complete");
+    expect(result.current.copies).toEqual(mockCopyGenerations);
+    expect(result.current.enrichmentData).toBeNull();
+    expect(mockSelect).not.toHaveBeenCalled();
+    expect(mockChannelOn).not.toHaveBeenCalled();
+  });
+
+  it("stops on an expired receipt without falling back to private tables", async () => {
+    mockGuestResult.mockResolvedValueOnce({ data: null, error: null });
+    const { result } = renderHook(() => usePropertyPolling("listing-id", "expired"));
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(result.current.isPolling).toBe(false);
+    expect(result.current.error).toMatch(/expired/);
+    expect(mockSelect).not.toHaveBeenCalled();
+    expect(mockChannelOn).not.toHaveBeenCalled();
   });
 
   // Test 1: Free quota tracking limits
@@ -302,7 +336,7 @@ describe("Feature 1: Free Generation & Quota Management", () => {
   });
 
   // Test 6: Polling fallback timeout protection
-  it("times out and stops polling after MAX_FALLBACK_ATTEMPTS (12 attempts)", async () => {
+  it("times out and stops polling after MAX_FALLBACK_ATTEMPTS (60 attempts)", async () => {
     mockMaybeSingle.mockImplementation(() => {
       // Simulate slow in-flight property that never finishes
       return Promise.resolve({
@@ -318,7 +352,7 @@ describe("Feature 1: Free Generation & Quota Management", () => {
     const { result } = renderHook(() => usePropertyPolling("prop-timeout-1"));
     expect(result.current.isPolling).toBe(true);
 
-    // Advance 12 polling intervals (15 seconds each = 180s)
+    // Advance the three-minute timeout in 15-second steps
     for (let i = 0; i < 12; i++) {
       await act(async () => {
         vi.advanceTimersByTime(15000);

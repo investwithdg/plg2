@@ -1,5 +1,5 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { createClient, type SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2";
 
 const RELEVANT_EVENTS = new Set([
   "checkout.session.completed",
@@ -127,7 +127,7 @@ async function sendLoopsEvent(
 }
 
 async function handleCheckoutCompleted(
-  supabase: ReturnType<typeof createClient>,
+  supabase: SupabaseClient,
   session: Record<string, any>,
 ) {
   const userId = session.client_reference_id || session.metadata?.user_id;
@@ -178,7 +178,7 @@ async function handleCheckoutCompleted(
 }
 
 async function handleSubscriptionChange(
-  supabase: ReturnType<typeof createClient>,
+  supabase: SupabaseClient,
   eventType: string,
   subscription: Record<string, any>,
 ) {
@@ -251,7 +251,7 @@ async function handleSubscriptionChange(
 }
 
 async function handlePaymentFailed(
-  supabase: ReturnType<typeof createClient>,
+  supabase: SupabaseClient,
   invoice: Record<string, any>,
 ) {
   const subscriptionId = invoice.subscription;
