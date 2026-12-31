@@ -622,6 +622,8 @@ describe("RetroGenerator Zero-Friction Freemium, Quota, Continuity & Trials", ()
     });
     rerender(<RetroGenerator />);
     expect(screen.getByText(/Vision\+ photos/i)).toBeInTheDocument();
+    expect(screen.getByText(/Welcome back, elite/i)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Set Brand Voice/i })).toHaveAttribute("href", "/hub");
   });
 
   it("handles Email Copy without throwing URIError when a UTF-16 emoji surrogate pair straddles index 1799..1800", async () => {

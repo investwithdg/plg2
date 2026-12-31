@@ -213,33 +213,33 @@ body[data-plan="pro"] {
   --ring: #800000;
 }
 
-/* ── ELITE THEME ──────────────────────────────────────────── */
+/* ── ELITE THEME (SLATE) ──────────────────────────────────── */
 body[data-plan="elite"] {
-  --win95-gray: #c8c8c8;
-  --win95-gray-light: #e8e8e8;
-  --win95-gray-dark: #707070;
-  --win95-white: #f8f8f8;
-  --win95-black: #0a0a0a;
-  --win95-blue: #404040;
-  --win95-blue-light: #808080;
+  --win95-gray: #c9d1db;
+  --win95-gray-light: #e5eaf0;
+  --win95-gray-dark: #64748b;
+  --win95-white: #f8fafc;
+  --win95-black: #0f172a;
+  --win95-blue: #334155;
+  --win95-blue-light: #64748b;
 
-  --background: #1f2328;
-  --foreground: #0a0a0a;
-  --card: #c8c8c8;
-  --card-foreground: #0a0a0a;
-  --popover: #c8c8c8;
-  --popover-foreground: #0a0a0a;
-  --primary: #404040;
-  --primary-foreground: #f8f8f8;
-  --secondary: #c8c8c8;
-  --secondary-foreground: #0a0a0a;
-  --muted: #c8c8c8;
-  --muted-foreground: #505050;
-  --accent: #404040;
-  --accent-foreground: #f8f8f8;
+  --background: #1e293b;
+  --foreground: #0f172a;
+  --card: #c9d1db;
+  --card-foreground: #0f172a;
+  --popover: #c9d1db;
+  --popover-foreground: #0f172a;
+  --primary: #334155;
+  --primary-foreground: #f8fafc;
+  --secondary: #c9d1db;
+  --secondary-foreground: #0f172a;
+  --muted: #c9d1db;
+  --muted-foreground: #475569;
+  --accent: #334155;
+  --accent-foreground: #f8fafc;
   --destructive: #800000;
   --destructive-foreground: #ffffff;
-  --border: #707070;
-  --input: #f0f0f0;
-  --ring: #404040;
+  --border: #64748b;
+  --input: #f1f5f9;
+  --ring: #334155;
 }

@@ -94,7 +94,7 @@ export function AppNav() {
             <span
               className={`text-[10px] font-bold px-1.5 py-0.5 win95-raised ${
                 plan === "elite"
-                  ? "bg-[#404040] text-white border border-[#707070]"
+                  ? "bg-[#334155] text-white border border-[#64748b]"
                   : "bg-[#800000] text-white"
               }`}
             >
@@ -182,7 +182,7 @@ export function AppNav() {
                         <span
                           className={`text-[10px] font-bold px-1.5 py-0.5 win95-raised ${
                             plan === "elite"
-                              ? "bg-[#404040] text-white border border-[#707070]"
+                              ? "bg-[#334155] text-white border border-[#64748b]"
                               : "bg-[#800000] text-white"
                           }`}
                         >

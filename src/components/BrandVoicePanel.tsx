@@ -16,6 +16,21 @@ interface BrandVoicePanelProps {
   plan: PlanTier;
 }
 
+const TONE_PRESETS: { label: string; tone: string }[] = [
+  {
+    label: "Warm & Neighborly",
+    tone: "Warm, grounded, and conversational. Write like an experienced local agent who knows the block, highlights natural light and flow, and avoids hype.",
+  },
+  {
+    label: "Luxury Editorial",
+    tone: "Refined, architectural, and concise. Lead with craftsmanship, materials, proportions, and indoor-outdoor living in crisp editorial sentences.",
+  },
+  {
+    label: "Investor-Direct",
+    tone: "Direct and numbers-aware. Lead with layout, mechanicals/updates, rental or appreciation upside, neighborhood demand drivers, and clear facts.",
+  },
+];
+
 export default function BrandVoicePanel({ userId, plan }: BrandVoicePanelProps) {
   const [tone, setTone] = useState("");
   const [bannedWords, setBannedWords] = useState("");
@@ -79,8 +94,28 @@ export default function BrandVoicePanel({ userId, plan }: BrandVoicePanelProps) 
     <RetroWindow title="Agent Brand Voice & Guidelines" showControls={false} className="w-full">
       <div className="win95-inset bg-[var(--win95-gray)] text-black p-4 space-y-3">
         <p className="text-win95-11 text-slate-700">
-          Elite only: PLG blends these into every listing it writes for you.
+          Elite only: PLG weaves your personal voice, banned words, and brokerage signature into
+          every listing and stamps your signature onto exported FHA certificates.
         </p>
+
+        <div className="space-y-1">
+          <span className="text-[10px] font-bold uppercase text-muted-foreground block">
+            Quick voice presets
+          </span>
+          <div className="flex flex-wrap gap-1.5">
+            {TONE_PRESETS.map((preset) => (
+              <button
+                key={preset.label}
+                type="button"
+                disabled={loading}
+                onClick={() => setTone(preset.tone)}
+                className="win95-raised bg-card px-2 py-0.5 text-win95-11 cursor-pointer active:win95-pressed"
+              >
+                {preset.label}
+              </button>
+            ))}
+          </div>
+        </div>
 
         <div className="space-y-1">
           <label className="text-[10px] font-bold uppercase text-muted-foreground block">
