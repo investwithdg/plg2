@@ -355,7 +355,7 @@ function Pricing() {
             <div
               className="win95-titlebar"
               style={{
-                background: "linear-gradient(to right, #000080, #1084d0)",
+                background: "linear-gradient(to right, #334155, #64748b)",
                 color: "white",
               }}
             >
@@ -375,36 +375,36 @@ function Pricing() {
               <div className="win95-inset p-3 flex-grow">
                 <ul className="space-y-1.5 text-win95-11">
                   <li className="flex gap-2">
-                    <span className="font-bold text-[#000080]">+</span>
+                    <span className="font-bold text-[#334155]">+</span>
                     <span>Everything in Pro, plus:</span>
                   </li>
                   <li className="flex gap-2">
-                    <span className="font-bold text-[#000080]">+</span>
+                    <span className="font-bold text-[#334155]">+</span>
                     <span>
                       <strong>7-day free trial</strong> (card required, cancel anytime)
                     </span>
                   </li>
                   <li className="flex gap-2">
-                    <span className="font-bold text-[#000080]">+</span>
+                    <span className="font-bold text-[#334155]">+</span>
                     <span>
                       <strong>Vision+</strong> — photo analysis &amp; feature extraction
                     </span>
                   </li>
                   <li className="flex gap-2">
-                    <span className="font-bold text-[#000080]">+</span>
+                    <span className="font-bold text-[#334155]">+</span>
                     <span>
                       <strong>Brand Voice</strong> — custom tone, banned words, signature
                     </span>
                   </li>
                   <li className="flex gap-2">
-                    <span className="font-bold text-[#000080]">+</span>
+                    <span className="font-bold text-[#334155]">+</span>
                     <span>
                       <strong>Static API keys</strong> — script PLG from anywhere
                     </span>
                   </li>
                   <li className="flex gap-2">
-                    <span className="font-bold text-[#000080]">+</span>
-                    <span>Elite desktop theme</span>
+                    <span className="font-bold text-[#334155]">+</span>
+                    <span>Elite Slate desktop theme</span>
                   </li>
                 </ul>
               </div>
@@ -423,7 +423,7 @@ function Pricing() {
                     onClick={() => handleTrialClick("elite")}
                     disabled={eliteLoading || proLoading}
                     className="win95-raised px-4 py-1.5 text-win95-12 font-bold cursor-pointer active:win95-pressed"
-                    style={{ color: "#000080" }}
+                    style={{ color: "#334155" }}
                   >
                     {eliteLoading ? "Loading..." : "Start 7-Day Free Trial"}
                   </button>
@@ -487,7 +487,7 @@ function Pricing() {
 
             <div className="win95-inset p-3 space-y-2">
               <div className="flex items-center justify-between border-b border-[var(--win95-gray-dark)] pb-1">
-                <h2 className="text-win95-12 font-bold text-[#000080]">
+                <h2 className="text-win95-12 font-bold text-[#334155]">
                   Vision+ (Included in Elite)
                 </h2>
               </div>
@@ -497,7 +497,7 @@ function Pricing() {
               </p>
               <ul className="space-y-1 text-win95-11">
                 <li className="flex gap-2">
-                  <span className="font-bold text-[#000080]">•</span>
+                  <span className="font-bold text-[#334155]">•</span>
                   <span>
                     <strong>Automated Photo Analysis:</strong> Drop listing photos into the Vision+
                     tray before generating to inspect kitchens, baths, flooring, lighting, and curb
@@ -505,7 +505,7 @@ function Pricing() {
                   </span>
                 </li>
                 <li className="flex gap-2">
-                  <span className="font-bold text-[#000080]">•</span>
+                  <span className="font-bold text-[#334155]">•</span>
                   <span>
                     <strong>Verified Detail Extraction:</strong> Surfaces finishes and architectural
                     highlights (e.g., waterfall islands, wide-plank oak, vaulted beams, covered
@@ -513,14 +513,14 @@ function Pricing() {
                   </span>
                 </li>
                 <li className="flex gap-2">
-                  <span className="font-bold text-[#000080]">•</span>
+                  <span className="font-bold text-[#334155]">•</span>
                   <span>
                     <strong>Custom Brand Voice:</strong> Enforce your brokerage&apos;s tone, banned
                     words, and custom email/listing signature on every run.
                   </span>
                 </li>
                 <li className="flex gap-2">
-                  <span className="font-bold text-[#000080]">•</span>
+                  <span className="font-bold text-[#334155]">•</span>
                   <span>
                     <strong>Static API Keys:</strong> Automate listing copy pipelines from your CRM
                     or custom scripts.

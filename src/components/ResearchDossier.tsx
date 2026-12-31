@@ -181,7 +181,13 @@ export default function ResearchDossier({
     <div className="space-y-4 font-system text-win95-12">
       {/* ── 1. PROPERTY & AUDIT HEADER ── */}
       <div className="win95-window">
-        <div className="win95-titlebar bg-gradient-to-r from-[#800000] to-[#c04040] text-white flex items-center justify-between">
+        <div
+          className={`win95-titlebar text-white flex items-center justify-between ${
+            isProUser
+              ? "bg-gradient-to-r from-[var(--win95-blue)] to-[var(--win95-blue-light)]"
+              : "bg-gradient-to-r from-[#800000] to-[#c04040]"
+          }`}
+        >
           <span className="font-bold text-win95-12 truncate pl-1 flex items-center gap-1.5">
             PLG Research+ Intelligence Card
           </span>

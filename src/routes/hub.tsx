@@ -7,6 +7,7 @@ import { RetroButton, RetroWindow } from "@/components/retro";
 import ListingHistory from "@/components/ListingHistory";
 import ApiKeysPanel from "@/components/ApiKeysPanel";
 import BrandVoicePanel from "@/components/BrandVoicePanel";
+import { formatDisplayName } from "@/lib/formatDisplayName";
 import { toast as sonnerToast } from "sonner";
 
 export const Route = createFileRoute("/hub")({
@@ -94,7 +95,11 @@ function UserHubPage() {
             <div className="win95-inset bg-[var(--win95-gray)] text-black p-4 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--win95-gray-dark)] pb-3">
                 <div>
-                  <h1 className="text-lg font-bold">Account Profile</h1>
+                  <h1 className="text-lg font-bold">
+                    {plan === "elite"
+                      ? `Welcome back, ${formatDisplayName(user)}`
+                      : "Account Profile"}
+                  </h1>
                   <p className="text-win95-11 text-slate-700">{user.email}</p>
                 </div>
                 <div className="win95-raised px-4 py-2 bg-card text-center">
@@ -104,7 +109,7 @@ function UserHubPage() {
                   <span
                     className={`text-win95-14 font-bold ${
                       plan === "elite"
-                        ? "text-slate-700"
+                        ? "text-[#334155]"
                         : plan === "pro"
                           ? "text-red-800"
                           : "text-[#000080]"
@@ -135,7 +140,17 @@ function UserHubPage() {
               </div>
 
               <div className="border-t border-[var(--win95-gray-dark)] pt-3 flex flex-wrap items-center justify-between gap-3">
-                {isProUser ? (
+                {plan === "elite" ? (
+                  <>
+                    <p className="text-win95-11 text-slate-700 max-w-md">
+                      Your Elite Slate workspace is active — Vision+ photo uploads on the generator,
+                      custom Brand Voice below, and custom-branded FHA PDFs are all unlocked.
+                    </p>
+                    <RetroButton onClick={handleManageSubscription} disabled={portalLoading}>
+                      {portalLoading ? "Loading..." : "Manage Subscription"}
+                    </RetroButton>
+                  </>
+                ) : isProUser ? (
                   <>
                     <p className="text-win95-11 text-slate-700 max-w-md">
                       You are currently on a paid subscription. You can update billing details,

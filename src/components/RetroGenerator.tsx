@@ -19,6 +19,7 @@ import { analyzePropertyPhotos, uploadPropertyPhotos } from "@/lib/propertyPhoto
 import { describeFunctionInvokeError, parsePropertyInput } from "@/lib/parsePropertyInput";
 import { track } from "@/lib/posthog";
 import { buildExportFilename, downloadTextFile } from "@/lib/export/listing-export";
+import { formatDisplayName } from "@/lib/formatDisplayName";
 import { useGoogleAutocomplete } from "@/hooks/useGoogleAutocomplete";
 import {
   FREE_LIMIT,
@@ -105,6 +106,7 @@ export default function RetroGenerator() {
   const [anonymousRuns, setAnonymousRuns] = useState<AnonymousRunRecord[]>([]);
   const [viewedRun, setViewedRun] = useState<AnonymousRunRecord | null>(null);
   const [brandSignature, setBrandSignature] = useState<string | null>(null);
+  const [brandTone, setBrandTone] = useState<string | null>(null);
   const [turnstileToken, setTurnstileToken] = useState<string | null>(null);
   const [turnstileError, setTurnstileError] = useState(false);
   const [turnstileWidgetKey, setTurnstileWidgetKey] = useState(0);
@@ -179,20 +181,25 @@ export default function RetroGenerator() {
     };
   }, [user, isProUser]);
 
-  // Fetch Elite brand signature for custom certificate branding if available.
+  // Fetch Elite brand signature & tone for personalized workspace + certificate branding.
   useEffect(() => {
     if (!isEliteUser || !user) {
       setBrandSignature(null);
+      setBrandTone(null);
       return;
     }
     let cancelled = false;
     (async () => {
       try {
-        const builder = supabase.from("brand_profiles").select("signature").eq("user_id", user.id);
+        const builder = supabase
+          .from("brand_profiles")
+          .select("signature, tone")
+          .eq("user_id", user.id);
         if (typeof builder?.maybeSingle !== "function") return;
         const { data } = await builder.maybeSingle();
         if (!cancelled) {
           setBrandSignature(data?.signature ?? null);
+          setBrandTone(data?.tone ?? null);
         }
       } catch {
         /* ignore if brand_profiles is unavailable */
@@ -980,6 +987,27 @@ export default function RetroGenerator() {
                 {outputs ? `regenerate (${generationCountLabel})` : "generate"}
               </RetroButton>
             </div>
+
+            {isEliteUser && (
+              <div className="win95-inset bg-input px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-win95-11">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="font-bold text-[#334155]">
+                    Welcome back, {formatDisplayName(user)}
+                  </span>
+                  <span className="text-muted-foreground">
+                    ·{" "}
+                    {brandSignature
+                      ? `Signature: ${brandSignature}`
+                      : brandTone
+                        ? "Custom Brand Voice active"
+                        : "Personalize your Brand Voice & brokerage signature"}
+                  </span>
+                </div>
+                <Link to="/hub" className="underline font-bold text-[#334155]">
+                  {brandSignature || brandTone ? "Edit Brand Voice →" : "Set Brand Voice →"}
+                </Link>
+              </div>
+            )}
 
             {isEliteUser && (
               <PhotoAttachmentTray key={photoTrayKey} onPhotosChange={setAttachedPhotos} />
