@@ -29,7 +29,7 @@ create policy read_rules on mls_rules for select using(true);
 grant all on all tables in schema public to anon,authenticated;
 \i supabase/migrations/20261231144843_private_results.sql
 grant all on all tables in schema public to service_role;
-\i supabase/migrations/20261231160000_limit_privileged_access.sql
+\i supabase/migrations/20261231145700_limit_privileged_access.sql
 insert into auth.users values(auth.uid()),('20000000-0000-0000-0000-000000000002');
 insert into properties(id,address,status,user_id,is_public) select id,'fixture','complete',id,id<>auth.uid() from auth.users;
 insert into enrichments(property_id) select id from properties;
