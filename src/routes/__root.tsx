@@ -107,11 +107,11 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
         content:
           "The fastest way to generate FHA-compliant MLS, social, and email listing copy. Used by thousands of agents.",
       },
-      { property: "og:image", content: "https://propertylistinggenerator.com/og-image.png" },
+      { property: "og:image", content: "https://propertylistinggenerator.com/__l5e/assets-v1/d01394c3-9858-4794-a6db-4b6c7fe48617/plg-share-30-seconds.png" },
       { property: "og:image:width", content: "1200" },
       { property: "og:image:height", content: "630" },
       { property: "og:image:alt", content: "PLG — Listing Copy in 30 Seconds" },
-      { name: "twitter:image", content: "https://propertylistinggenerator.com/og-image.png" },
+      { name: "twitter:image", content: "https://propertylistinggenerator.com/__l5e/assets-v1/d01394c3-9858-4794-a6db-4b6c7fe48617/plg-share-30-seconds.png" },
     ],
     links: [
       {

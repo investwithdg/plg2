@@ -23,7 +23,7 @@ export async function recordOutcome(o: OutcomeInput): Promise<void> {
     // metadata is caller-supplied JSON-serializable data (the OutcomeInput contract);
     // Record<string, unknown> isn't structurally assignable to the generated Json type
     // even though every value we accept here is representable as JSON.
-    metadata: (o.metadata ?? {}) as Json,
+    metadata: (o.metadata ?? {}) as NonNullable<Json>,
   });
   if (error) throw error;
 
