@@ -32,3 +32,11 @@ jobs:
       - name: Run Deno tests
         working-directory: supabase/functions
         run: deno test --allow-env --allow-net --allow-read
+
+      - name: Verify guest polling and owner access
+        run: npm test -- --run src/test/tier1-feature-coverage/feature1-free-generation.test.ts
+
+      - name: Test PLG access controls and concurrent claims on disposable PostgreSQL
+        run: |
+          export PATH="$(pg_config --bindir):$PATH"
+          bash scripts/security/test-access.sh

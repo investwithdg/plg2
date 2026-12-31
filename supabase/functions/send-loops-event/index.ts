@@ -1,15 +1,7 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
-import { z } from "https://deno.land/x/zod@v3.22.4/mod.ts";
+import { verifiedEvent } from "./event.ts";
 import { getCorsHeaders } from "../_shared/cors.ts";
-
-const ALLOWED_EVENTS = new Set(["generation_created", "limit_reached"]);
-
-const bodySchema = z.object({
-  email: z.string().email().max(320),
-  eventName: z.string().min(1).max(100),
-  properties: z.record(z.union([z.string(), z.number(), z.boolean()])).optional(),
-});
 
 function log(step: string, data?: Record<string, unknown>) {
   console.log(
@@ -45,7 +37,7 @@ serve(async (req) => {
     Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,
   );
   const { data: claimsData, error: claimsError } = await supabase.auth.getClaims(token);
-  if (claimsError || !claimsData?.claims) {
+  if (claimsError || !claimsData?.claims?.sub) {
     log("unauthorized_bad_jwt");
     return new Response(JSON.stringify({ ok: false }), {
       status: 401,
@@ -56,34 +48,15 @@ serve(async (req) => {
 
   try {
     const raw = await req.json().catch(() => ({}));
-    const parsed = bodySchema.safeParse(raw);
-    if (!parsed.success) {
-      return new Response(JSON.stringify({ ok: false, error: "invalid body" }), {
-        status: 400,
-        headers: { ...corsHeaders, "Content-Type": "application/json" },
-      });
-    }
-
-    const { email, eventName, properties } = parsed.data;
-
-    // Email in body must match the authenticated user — prevents firing events for arbitrary addresses
-    if (!callerEmail || email.toLowerCase() !== callerEmail.toLowerCase()) {
-      log("email_mismatch", { eventName });
+    const event = verifiedEvent(raw, callerEmail);
+    if (!event.ok) {
+      log("rejected_event", { status: event.status });
       return new Response(JSON.stringify({ ok: false }), {
-        status: 403,
+        status: event.status,
         headers: { ...corsHeaders, "Content-Type": "application/json" },
       });
     }
-
-    // Allowlist events that can be fired client-side — server-only events (upgraded) go through stripe-webhook
-    if (!ALLOWED_EVENTS.has(eventName)) {
-      log("event_not_allowed", { eventName });
-      return new Response(JSON.stringify({ ok: false, error: "event not allowed" }), {
-        status: 403,
-        headers: { ...corsHeaders, "Content-Type": "application/json" },
-      });
-    }
-
+    const { eventName } = event.payload;
     log("firing_event", { eventName });
 
     const res = await fetch("https://app.loops.so/api/v1/events/send", {
@@ -92,7 +65,7 @@ serve(async (req) => {
         Authorization: `Bearer ${loopsKey}`,
         "Content-Type": "application/json",
       },
-      body: JSON.stringify({ email, eventName, eventProperties: properties }),
+      body: JSON.stringify(event.payload),
     });
 
     if (!res.ok) {
