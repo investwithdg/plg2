@@ -72,10 +72,9 @@ function Explore() {
   useEffect(() => {
     async function load() {
       const { data: properties, error } = await supabase
-        .from("properties")
+        .from("published_listings")
         .select("id, address, property_type, created_at, beds, baths, price, mls_number")
         .eq("status", "complete")
-        .eq("is_public", true)
         .order("created_at", { ascending: false })
         .limit(30);
 
@@ -86,7 +85,7 @@ function Explore() {
 
       const ids = (properties as PropertyRow[]).map((p) => p.id);
       const { data: copies } = await supabase
-        .from("copy_generations")
+        .from("published_copy")
         .select("property_id, content")
         .eq("copy_type", "mls")
         .in("property_id", ids);

@@ -109,7 +109,7 @@ export default function ListingHistory({
     const enrichPromise = supabase
       .from("enrichments")
       .select(
-        "schools, transit_options, nearby_amenities, walkability_score, market_overview, median_home_value, key_sources, perplexity_raw_response",
+        "schools, transit_options, nearby_amenities, walkability_score, market_overview, median_home_value, key_sources",
       )
       .eq("property_id", id)
       .maybeSingle();

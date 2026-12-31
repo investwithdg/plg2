@@ -45,7 +45,7 @@ function UserHubPage() {
     (async () => {
       const { count, error } = await supabase
         .from("properties")
-        .select("*", { count: "exact", head: true })
+        .select("id", { count: "exact", head: true })
         .eq("user_id", user.id);
       if (!cancelled && !error && count !== null) {
         setTotalListings(count);

@@ -51,7 +51,7 @@ export interface AnalyzePropertyPhotosDeps {
   getPropertyOwner: (propertyId: string) => Promise<{ userId: string | null } | null>;
   getUserPlan: (userId: string) => Promise<PlanTier>;
   listPendingPhotos: (propertyId: string, limit: number) => Promise<PendingPhoto[]>;
-  markPhotoAnalyzing: (photoId: string) => Promise<void>;
+  markPhotoAnalyzing: (photoId: string) => Promise<boolean>;
   createSignedUrl: (storagePath: string, expiresInSeconds: number) => Promise<string | null>;
   /** Raw transport only — the prompt/schema are built here so they stay unit-testable. */
   callVisionModel: (requestBody: Record<string, unknown>) => Promise<VisionResponse>;
@@ -97,8 +97,14 @@ export async function analyzePendingPhotos(
 
   const settled = await Promise.all(
     photos.map(async (photo): Promise<{ ok: boolean; usage?: TokenUsage }> => {
+      const prefix = userId + "/" + propertyId + "/";
+      if (!photo.storagePath.startsWith(prefix) ||
+          !/^[A-Za-z0-9_-][A-Za-z0-9_.-]*$/.test(photo.storagePath.slice(prefix.length))) {
+        return { ok: false };
+      }
+      // Only the worker winning the pending -> analyzing update may sign or write.
+      if (!(await deps.markPhotoAnalyzing(photo.id))) return { ok: false };
       try {
-        await deps.markPhotoAnalyzing(photo.id);
         const signedUrl = await deps.createSignedUrl(
           photo.storagePath,
           SIGNED_URL_EXPIRY_SECONDS,

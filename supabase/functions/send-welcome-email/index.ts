@@ -69,7 +69,7 @@ serve(async (req) => {
         headers: { ...corsHeaders, "Content-Type": "application/json" },
       });
     }
-    log("adding_contact", { email });
+    log("adding_contact");
 
     // 1. Upsert contact in Loops
     const contactRes = await fetch("https://app.loops.so/api/v1/contacts/upsert", {
@@ -82,15 +82,14 @@ serve(async (req) => {
     });
 
     if (!contactRes.ok) {
-      const body = await contactRes.text();
-      log("contact_upsert_failed", { status: contactRes.status, body });
+      log("contact_upsert_failed", { status: contactRes.status });
       return new Response(JSON.stringify({ ok: false, error: "Failed to upsert Loops contact" }), {
         status: 502,
         headers: { ...corsHeaders, "Content-Type": "application/json" },
       });
     }
 
-    log("contact_upserted", { email });
+    log("contact_upserted");
 
     // 2. Fire the signup event to trigger the welcome sequence
     const eventRes = await fetch("https://app.loops.so/api/v1/events/send", {
@@ -103,11 +102,10 @@ serve(async (req) => {
     });
 
     if (!eventRes.ok) {
-      const body = await eventRes.text();
-      log("event_send_failed", { status: eventRes.status, body });
+      log("event_send_failed", { status: eventRes.status });
       // Non-fatal: contact is already in Loops
     } else {
-      log("welcome_event_sent", { email });
+      log("welcome_event_sent");
     }
 
     return new Response(JSON.stringify({ ok: true }), {

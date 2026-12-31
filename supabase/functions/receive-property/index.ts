@@ -291,12 +291,9 @@ serve(async (req) => {
       }
     }
 
-    // Prefer Cloudflare's edge-verified IP before falling back to X-Forwarded-For
-    // so client-spoofed X-Forwarded-For headers cannot bypass IP caps.
-    const ipRaw =
-      req.headers.get("cf-connecting-ip")?.trim() ||
-      req.headers.get("x-forwarded-for")?.split(",")[0].trim() ||
-      "unknown";
+    // Accept only the client IP supplied by the trusted ingress.
+    const ipRaw = req.headers.get("cf-connecting-ip")?.trim() || "unknown";
+    if (!userId && ipRaw === "unknown") return usageCheckUnavailableResponse();
     const userAgentRaw = req.headers.get("user-agent") || "unknown";
     const ipHash = await hmacSha256(`ip:${ipRaw}`, anonymousUsageSecret);
     const userAgentHash = await hmacSha256(`ua:${userAgentRaw}`, anonymousUsageSecret);
@@ -368,12 +365,13 @@ serve(async (req) => {
         (validatedInput.url || validatedInput.address || "").toLowerCase().trim(),
       ].join("|"),
     );
-    if (!isRegenerate) {
+    if (userId && !isRegenerate) {
       const sinceDedupe = new Date(Date.now() - DEDUPE_WINDOW_SECONDS * 1000).toISOString();
       const { data: dedupeMatch } = await db
         .from("properties")
         .select("id, status")
         .eq("dedupe_key", dedupeKey)
+        .eq("user_id", userId)
         .gte("created_at", sinceDedupe)
         .order("created_at", { ascending: false })
         .limit(1);
@@ -408,6 +406,7 @@ serve(async (req) => {
               .select("id", { count: "exact", head: true })
               .not("property_type", "in", `(${FREE_PROPERTY_TYPES.join(",")})`)
               .eq("ip_hash", ipHash)
+            .is("user_id", null)
               .neq("status", "error")
               .gte("created_at", monthStartIso);
 
@@ -429,6 +428,7 @@ serve(async (req) => {
             .from("properties")
             .select("id", { count: "exact", head: true })
             .eq("ip_hash", ipHash)
+            .is("user_id", null)
             .neq("status", "error")
             .gte("created_at", monthStartIso);
 
@@ -525,7 +525,7 @@ serve(async (req) => {
       }
     }
 
-    // 5) Create property row
+    const guestToken = userId ? undefined : crypto.randomUUID();
     const { data: property, error: insertError } = await db
       .from("properties")
       .insert({
@@ -536,8 +536,9 @@ serve(async (req) => {
         source_url: validatedInput.url || null,
         status: "processing",
         enrichment_step: "started",
-        dedupe_key: dedupeKey,
+        dedupe_key: userId ? dedupeKey : null,
         ip_hash: ipHash,
+        guest_digest: guestToken ? await sha256(guestToken) : null,
       })
       .select()
       .single();
@@ -545,6 +546,7 @@ serve(async (req) => {
     if (insertError) {
       log("insert_error", { error: insertError.message });
       await refundReservedAnonymousUsage("insert_error");
+      if (insertError.message.includes("guest_limit_exceeded")) return gateResponse("free_limit_exceeded", null);
       return jsonResponse(
         {
           success: false,
@@ -605,6 +607,7 @@ serve(async (req) => {
       {
         success: true,
         propertyId: property.id,
+        guestToken,
         message: "Property processing started",
       },
       200,

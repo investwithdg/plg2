@@ -84,7 +84,7 @@ serve(async (req) => {
       });
     }
 
-    log("firing_event", { email, eventName });
+    log("firing_event", { eventName });
 
     const res = await fetch("https://app.loops.so/api/v1/events/send", {
       method: "POST",
@@ -92,14 +92,13 @@ serve(async (req) => {
         Authorization: `Bearer ${loopsKey}`,
         "Content-Type": "application/json",
       },
-      body: JSON.stringify({ email, eventName, ...properties }),
+      body: JSON.stringify({ email, eventName, eventProperties: properties }),
     });
 
     if (!res.ok) {
-      const body = await res.text();
-      log("event_failed", { status: res.status, body });
+      log("event_failed", { status: res.status });
     } else {
-      log("event_sent", { email, eventName });
+      log("event_sent", { eventName });
     }
 
     return new Response(JSON.stringify({ ok: true }), {

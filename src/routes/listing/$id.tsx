@@ -27,7 +27,7 @@ interface ListingData {
 export const Route = createFileRoute("/listing/$id")({
   loader: async ({ params }) => {
     const { data: property, error: propError } = await supabase
-      .from("properties")
+      .from("published_listings")
       .select("id, address, property_type, created_at, status")
       .eq("id", params.id)
       .eq("status", "complete")
@@ -39,7 +39,7 @@ export const Route = createFileRoute("/listing/$id")({
     }
 
     const { data: copies, error: copiesError } = await supabase
-      .from("copy_generations")
+      .from("published_copy")
       .select("copy_type, content")
       .eq("property_id", params.id)
       .in("copy_type", ["mls", "social", "email"]);

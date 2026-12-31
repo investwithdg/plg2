@@ -39,8 +39,8 @@ function fakeDeps(overrides: Partial<AnalyzePropertyPhotosDeps> = {}): AnalyzePr
     verifyCaller: async () => ({ ok: true, userId: "user-1" }),
     getPropertyOwner: async () => ({ userId: "user-1" }),
     getUserPlan: async () => "elite",
-    listPendingPhotos: async () => [{ id: "photo-1", storagePath: "user-1/prop/a.jpg" }],
-    markPhotoAnalyzing: async () => {},
+    listPendingPhotos: async () => [{ id: "photo-1", storagePath: `user-1/${PROPERTY_ID}/a.jpg` }],
+    markPhotoAnalyzing: async () => true,
     createSignedUrl: async (path) => `https://signed.example/${path}?token=abc`,
     callVisionModel: async () => ({ content: GOOD_RESPONSE, inputTokens: 900, outputTokens: 60 }),
     markPhotoComplete: async () => {},
@@ -456,6 +456,7 @@ Deno.test("analyzePendingPhotos: marks each photo 'analyzing' before calling the
     listPendingPhotos: async () => photos(1),
     markPhotoAnalyzing: async (id) => {
       order.push(`analyzing:${id}`);
+      return true;
     },
     callVisionModel: async () => {
       order.push("vision");
@@ -467,4 +468,19 @@ Deno.test("analyzePendingPhotos: marks each photo 'analyzing' before calling the
   });
   await analyzePendingPhotos(PROPERTY_ID, "user-1", deps);
   assertEquals(order, ["analyzing:photo-1", "vision", "complete:photo-1"]);
+});
+
+Deno.test("rejects out-of-folder photos and lost claims before signing", async () => {
+  let signed = 0;
+  const deps = fakeDeps({
+    listPendingPhotos: async () => [
+      {id:"1",storagePath:"other/"+PROPERTY_ID+"/a.jpg"},
+      {id:"2",storagePath:"user-1/"+PROPERTY_ID+"/../a.jpg"},
+      {id:"3",storagePath:"user-1/"+PROPERTY_ID+"/a.jpg"},
+    ],
+    markPhotoAnalyzing: async (id) => id !== "3",
+    createSignedUrl: async () => {signed++; return null;},
+  });
+  await analyzePendingPhotos(PROPERTY_ID,"user-1",deps);
+  assertEquals(signed,0);
 });

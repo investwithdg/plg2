@@ -98,10 +98,13 @@ interface UsePropertyPollingResult {
   stopPolling: () => void;
 }
 
-const FALLBACK_POLL_INTERVAL = 15000;
-const MAX_FALLBACK_ATTEMPTS = 12;
+const FALLBACK_POLL_INTERVAL = 3000;
+const MAX_FALLBACK_ATTEMPTS = 60;
 
-export function usePropertyPolling(propertyId: string | null): UsePropertyPollingResult {
+export function usePropertyPolling(
+  propertyId: string | null,
+  guestToken?: string,
+): UsePropertyPollingResult {
   const [status, setStatus] = useState<PropertyStatus>("pending");
   const [enrichmentStep, setEnrichmentStep] = useState<EnrichmentStep>(null);
   const [property, setProperty] = useState<PropertyWithCopies | null>(null);
@@ -133,7 +136,7 @@ export function usePropertyPolling(propertyId: string | null): UsePropertyPollin
       supabase
         .from("enrichments")
         .select(
-          "schools, transit_options, nearby_amenities, walkability_score, market_overview, median_home_value, key_sources, perplexity_raw_response",
+          "schools, transit_options, nearby_amenities, walkability_score, market_overview, median_home_value, key_sources",
         )
         .eq("property_id", propId)
         .maybeSingle(),
@@ -162,32 +165,48 @@ export function usePropertyPolling(propertyId: string | null): UsePropertyPollin
       setEnrichmentStep(propStep);
 
       if (propStatus === "complete") {
-        fetchCopies(row.id as string);
+        if (!guestToken) fetchCopies(row.id as string);
         stopPolling();
       } else if (propStatus === "error") {
         setError(propStep || "Generation failed");
         stopPolling();
       }
     },
-    [fetchCopies, stopPolling],
+    [fetchCopies, stopPolling, guestToken],
   );
 
   const fetchOnce = useCallback(
     async (propId: string) => {
       if (stoppedRef.current) return;
       try {
-        const { data, error: fetchErr } = await supabase
-          .from("properties")
-          .select(
-            "id, address, property_type, status, enrichment_step, extraction_status, failed_step, beds, baths, sqft, price, fha_violations, fha_compliant_listing_parts, existing_listing_raw, listing_agent, listing_office, fha_compliance_score, fha_categories, created_at",
-          )
-          .eq("id", propId)
-          .maybeSingle();
-        if (fetchErr || !data) {
-          if (!data) setError("Property not found");
-          return;
+        if (guestToken) {
+          const result = await supabase.rpc("guest_result", { listing: propId, token: guestToken });
+          const data = result.data as unknown as {
+            property: Record<string, unknown>;
+            copies: CopyGeneration[] | null;
+          } | null;
+          if (stoppedRef.current) return;
+          if (!data || result.error) {
+            setError("Guest result unavailable or expired");
+            stopPolling();
+            return;
+          }
+          setCopies(data.copies ?? []);
+          handlePropertyUpdate(data.property);
+        } else {
+          const { data, error: fetchErr } = await supabase
+            .from("properties")
+            .select(
+              "id, address, property_type, status, enrichment_step, extraction_status, failed_step, beds, baths, sqft, price, fha_violations, fha_compliant_listing_parts, existing_listing_raw, listing_agent, listing_office, fha_compliance_score, fha_categories, created_at",
+            )
+            .eq("id", propId)
+            .maybeSingle();
+          if (fetchErr || !data) {
+            if (!data) setError("Property not found");
+            return;
+          }
+          handlePropertyUpdate(data as Record<string, unknown>);
         }
-        handlePropertyUpdate(data as Record<string, unknown>);
       } catch (err) {
         console.error("Fallback poll error:", err);
       }
@@ -197,10 +216,11 @@ export function usePropertyPolling(propertyId: string | null): UsePropertyPollin
         stopPolling();
       }
     },
-    [handlePropertyUpdate, stopPolling],
+    [handlePropertyUpdate, stopPolling, guestToken],
   );
 
   useEffect(() => {
+    setEnrichmentData(null);
     if (!propertyId) {
       setStatus("pending");
       setEnrichmentStep(null);
@@ -220,36 +240,38 @@ export function usePropertyPolling(propertyId: string | null): UsePropertyPollin
     setIsPolling(true);
 
     // Primary: Supabase Realtime subscription (push-based, no DB polling)
-    const channel = supabase
-      .channel(`property-${propertyId}`)
-      .on(
-        "postgres_changes",
-        {
-          event: "UPDATE",
-          schema: "public",
-          table: "properties",
-          filter: `id=eq.${propertyId}`,
-        },
-        (payload: Record<string, unknown>) => {
-          if (payload.new) {
-            handlePropertyUpdate(payload.new as Record<string, unknown>);
-          }
-        },
-      )
-      .subscribe();
+    const channel = guestToken
+      ? null
+      : supabase
+          .channel(`property-${propertyId}`)
+          .on(
+            "postgres_changes",
+            {
+              event: "UPDATE",
+              schema: "public",
+              table: "properties",
+              filter: `id=eq.${propertyId}`,
+            },
+            (payload: Record<string, unknown>) => {
+              if (payload.new) {
+                handlePropertyUpdate(payload.new as Record<string, unknown>);
+              }
+            },
+          )
+          .subscribe();
 
-    // Fallback: slow poll in case Realtime is unavailable or delayed
     fetchOnce(propertyId);
     fallbackRef.current = setInterval(() => fetchOnce(propertyId), FALLBACK_POLL_INTERVAL);
 
     return () => {
-      supabase.removeChannel(channel);
+      if (channel) supabase.removeChannel(channel);
+      stoppedRef.current = true;
       if (fallbackRef.current) {
         clearInterval(fallbackRef.current);
         fallbackRef.current = null;
       }
     };
-  }, [propertyId, handlePropertyUpdate, fetchOnce]);
+  }, [propertyId, guestToken, handlePropertyUpdate, fetchOnce]);
 
   return {
     status,

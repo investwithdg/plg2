@@ -114,13 +114,12 @@ async function sendLoopsEvent(
         Authorization: `Bearer ${loopsKey}`,
         "Content-Type": "application/json",
       },
-      body: JSON.stringify({ email, eventName, ...properties }),
+      body: JSON.stringify({ email, eventName, eventProperties: properties }),
     });
     if (!res.ok) {
-      const text = await res.text();
-      log("loops_event_failed", { eventName, status: res.status, text });
+      log("loops_event_failed", { eventName, status: res.status });
     } else {
-      log("loops_event_sent", { email, eventName });
+      log("loops_event_sent", { eventName });
     }
   } catch (err) {
     log("loops_event_error", { eventName, error: String(err) });

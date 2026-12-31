@@ -85,7 +85,7 @@ export function defaultDeps(): AnalyzePropertyPhotosDeps {
         .from("subscriptions")
         .select("plan, status")
         .eq("user_id", userId)
-        .eq("status", "active");
+        .in("status", ["active", "trialing"]);
       return resolvePlanTier(data);
     },
 
@@ -104,7 +104,11 @@ export function defaultDeps(): AnalyzePropertyPhotosDeps {
     },
 
     async markPhotoAnalyzing(photoId) {
-      await photosTable(supabase).update({ status: "analyzing" }).eq("id", photoId);
+      const { data, error } = await photosTable(supabase)
+        .update({ status: "analyzing" }).eq("id", photoId).eq("status", "pending")
+        .select("id").maybeSingle();
+      if (error) throw new Error(error.message);
+      return Boolean(data);
     },
 
     async createSignedUrl(storagePath, expiresInSeconds) {
@@ -146,7 +150,7 @@ export function defaultDeps(): AnalyzePropertyPhotosDeps {
 
     async markPhotoComplete(photoId, analysis) {
       const { error } = await photosTable(supabase)
-        .update({ status: "complete", analysis, error_message: null })
+        .update({ status: "complete", verified_analysis: true, analysis, error_message: null })
         .eq("id", photoId);
       if (error) throw new Error(error.message);
     },

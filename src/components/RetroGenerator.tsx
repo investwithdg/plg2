@@ -79,6 +79,7 @@ export default function RetroGenerator() {
 
   const [query, setQuery] = useState("");
   const [propertyType, setPropertyType] = useState<PropertyType>("sfr");
+  const [guestToken, setGuestToken] = useState<string>();
   const [propertyId, setPropertyId] = useState<string | null>(null);
   const [showProgress, setShowProgress] = useState(false);
 
@@ -98,7 +99,6 @@ export default function RetroGenerator() {
   const [outputs, setOutputs] = useState<Partial<Record<OutputTabKey, ReactNode>> | null>(null);
   const [historyKey, setHistoryKey] = useState(0);
   const [portalLoading, setPortalLoading] = useState(false);
-  const [totalGenerations, setTotalGenerations] = useState<number | null>(null);
   const [mounted, setMounted] = useState(false);
   const isGeneratingRef = useRef(false);
   const [showMismatchWarning, setShowMismatchWarning] = useState(false);
@@ -230,7 +230,7 @@ export default function RetroGenerator() {
     enrichmentData,
     error: pollingError,
     stopPolling,
-  } = usePropertyPolling(propertyId);
+  } = usePropertyPolling(propertyId, guestToken);
 
   const activePropertyId = propertyId ?? viewedRun?.propertyId ?? null;
   const activeProperty = property ?? viewedRun?.property ?? null;
@@ -322,22 +322,6 @@ export default function RetroGenerator() {
         description: await describeFunctionInvokeError(err),
       });
     }
-  }, []);
-
-  // --- Social proof: total generation count ---
-  useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      const { count, error: countError } = await supabase
-        .from("properties")
-        .select("*", { count: "exact", head: true });
-      if (!cancelled && !countError && count !== null) {
-        setTotalGenerations(count);
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
   }, []);
 
   useEffect(() => {
@@ -547,6 +531,7 @@ export default function RetroGenerator() {
         }
 
         if (data?.propertyId) {
+          setGuestToken(data.guestToken);
           setPropertyId(data.propertyId);
 
           // Vision+: the property row now exists, so photos have something to
@@ -878,11 +863,6 @@ export default function RetroGenerator() {
               <div className="text-win95-11 text-muted-foreground">
                 propertylistinggenerator.com
               </div>
-              {totalGenerations !== null && totalGenerations >= 100 && (
-                <div className="win95-raised px-2 py-0.5 text-win95-11 font-bold text-center">
-                  {totalGenerations.toLocaleString()} listings generated
-                </div>
-              )}
             </div>
             <h1 className="text-win95-16 font-bold">listing copy in 30 seconds</h1>
             <div className="text-win95-12 text-muted-foreground">
