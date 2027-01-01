@@ -288,7 +288,7 @@ export function buildFhaRubricReport(input: {
       .map((m) => m.matchedPhrase);
     const copyFlags = copyFlaggedItems
       .filter((m) => m.category === catId)
-      .map((m) => `${m.copyType.toUpperCase()}: "${m.matchedPhrase}"`);
+      .map((m) => `${(m.copyType ?? "copy").toUpperCase()}: "${m.matchedPhrase}"`);
 
     let status: FhaCategoryRubricSummary["status"] = "no_flags";
     if (copyFlags.length > 0) {
