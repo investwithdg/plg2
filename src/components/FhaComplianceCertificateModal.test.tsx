@@ -162,7 +162,7 @@ describe("FhaComplianceCertificateModal Component", () => {
   });
 
   describe("Audit ID Clipboard Copying", () => {
-    it("copies Document Audit ID to clipboard and displays confirmation toast", () => {
+    it("copies Report Audit ID to clipboard and displays confirmation toast", () => {
       const clipboardMock = setupNavigatorClipboardMock("success");
 
       render(
@@ -180,11 +180,47 @@ describe("FhaComplianceCertificateModal Component", () => {
 
       expect(clipboardMock.writeText).toHaveBeenCalledWith(expect.stringMatching(/^PLG-FHA-/));
       expect(sonnerToast.success).toHaveBeenCalledWith(
-        "Audit ID Copied!",
+        "Report ID Copied!",
         expect.objectContaining({
-          description: expect.stringMatching(/copied for your MLS or transaction file/),
+          description: expect.stringMatching(/copied for your transaction file/),
         }),
       );
+    });
+  });
+
+  describe("Zero Fluff Placeholders & Static Print Flow", () => {
+    it("never renders synthetic 100% passed or boilerplate fallback strings when data is sparse", () => {
+      const sparseProp = {
+        ...mockCompleteProperty,
+        beds: null,
+        baths: null,
+        sqft: null,
+        price: null,
+        listing_agent: null,
+        listing_office: null,
+        existing_listing_raw: null,
+        fha_compliance_score: null,
+        fha_categories: null,
+      };
+      const { container } = render(
+        <FhaComplianceCertificateModal
+          isOpen={true}
+          onClose={vi.fn()}
+          property={sparseProp}
+          enrichmentData={{}}
+          isProUser={true}
+        />,
+      );
+
+      expect(screen.queryByText(/100% PASSED/i)).not.toBeInTheDocument();
+      expect(screen.queryByText(/Indexed \(Standard\)/i)).not.toBeInTheDocument();
+      expect(screen.queryByText(/General District Indexed/i)).not.toBeInTheDocument();
+      expect(screen.queryByText(/Verified Listing/i)).not.toBeInTheDocument();
+
+      // Uses static print flow (never position: fixed on #fha-certificate-sheet)
+      const styleTag = container.querySelector("style")?.textContent ?? "";
+      expect(styleTag).toContain("position: static !important");
+      expect(styleTag).not.toContain("position: fixed");
     });
   });
 });

@@ -108,7 +108,9 @@ describe("Feature 4: Certificate Export & Sandbox Boundaries", () => {
     );
 
     expect(
-      screen.getByText(/FAIR HOUSING ACT \(FHA\) COMPLIANCE AUDIT CERTIFICATE/i),
+      screen.getByRole("heading", {
+        name: /FAIR HOUSING SCREENING & PROPERTY INTELLIGENCE REPORT/i,
+      }),
     ).toBeInTheDocument();
   });
 
@@ -160,7 +162,9 @@ describe("Feature 4: Certificate Export & Sandbox Boundaries", () => {
 
     // Modal UI remains fully accessible
     expect(
-      screen.getByText(/FAIR HOUSING ACT \(FHA\) COMPLIANCE AUDIT CERTIFICATE/i),
+      screen.getByRole("heading", {
+        name: /FAIR HOUSING SCREENING & PROPERTY INTELLIGENCE REPORT/i,
+      }),
     ).toBeInTheDocument();
   });
 
@@ -183,7 +187,9 @@ describe("Feature 4: Certificate Export & Sandbox Boundaries", () => {
     );
 
     expect(
-      screen.getByText(/FAIR HOUSING ACT \(FHA\) COMPLIANCE AUDIT CERTIFICATE/i),
+      screen.getByRole("heading", {
+        name: /FAIR HOUSING SCREENING & PROPERTY INTELLIGENCE REPORT/i,
+      }),
     ).toBeInTheDocument();
     unmount();
 
@@ -204,7 +210,9 @@ describe("Feature 4: Certificate Export & Sandbox Boundaries", () => {
     );
 
     expect(
-      screen.getByText(/FAIR HOUSING ACT \(FHA\) COMPLIANCE AUDIT CERTIFICATE/i),
+      screen.getByRole("heading", {
+        name: /FAIR HOUSING SCREENING & PROPERTY INTELLIGENCE REPORT/i,
+      }),
     ).toBeInTheDocument();
   });
 

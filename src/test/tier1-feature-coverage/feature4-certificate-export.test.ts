@@ -46,8 +46,8 @@ describe("Feature 4: Certificate Modal & Print Export Defense", () => {
     Date.prototype.toLocaleString = originalToLocaleString;
   });
 
-  // Test 1: Official Certificate formatting and statutory requirements
-  it("formats official FHA audit certificate with statutory legal authority, determination score, and specs", () => {
+  // Test 1: Fair Housing Screening & Property Intelligence Report formatting
+  it("formats screening and intelligence report with statutory authority, honest status, and specs", () => {
     render(
       React.createElement(FhaComplianceCertificateModal, {
         isOpen: true,
@@ -58,21 +58,26 @@ describe("Feature 4: Certificate Modal & Print Export Defense", () => {
       }),
     );
 
-    // Statutory Authority citation
+    // Statutory Authority citation & updated title
     expect(
-      screen.getByText(/FAIR HOUSING ACT \(FHA\) COMPLIANCE AUDIT CERTIFICATE/),
+      screen.getByRole("heading", {
+        name: /FAIR HOUSING SCREENING & PROPERTY INTELLIGENCE REPORT/i,
+      }),
     ).toBeInTheDocument();
     expect(screen.getAllByText(/42 U.S.C\. § 3604\(c\)/).length).toBeGreaterThanOrEqual(1);
 
-    // Audit determination score
-    expect(screen.getByText("100% PASSED")).toBeInTheDocument();
+    // Honest status badge (no synthetic 100% PASSED)
+    expect(screen.getByText("FHA SCREENED · 0 FLAGS")).toBeInTheDocument();
+    expect(screen.queryByText("100% PASSED")).not.toBeInTheDocument();
 
     // Document Audit ID format: PLG-FHA-XXXXXXXX
     const auditIdElements = screen.getAllByText(/PLG-FHA-[0-9A-Z]{8}/);
     expect(auditIdElements.length).toBeGreaterThanOrEqual(1);
 
-    // Property Specs
+    // Property Specs & Neighborhood Intelligence substance
     expect(screen.getByText(mockCompleteProperty.address)).toBeInTheDocument();
+    expect(screen.getByText(/\$540,000/)).toBeInTheDocument();
+    expect(screen.getByText(/88 \/ 100/)).toBeInTheDocument();
 
     // Compliance Sign-Off lines for transaction file
     expect(screen.getByText("Listing Agent Signature")).toBeInTheDocument();

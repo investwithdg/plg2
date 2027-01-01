@@ -32,11 +32,11 @@ describe("Feature 3: FHA Compliance Audit & Remarks Boundaries", () => {
   });
 
   // Test 1: 0 Violations boundary
-  it("enforces 100% compliance score and renders 100% FHA COMPLIANT badge when 0 violations exist", () => {
+  it("renders honest 'FHA SCREENED · 0 FLAGS' badge without synthetic 100% claim when audited remarks have 0 violations", () => {
     const zeroViolationsProperty: PropertyWithCopies = {
       ...mockCompleteProperty,
       fha_violations: [],
-      fha_compliance_score: null, // explicit null triggers derivation from violations
+      fha_compliance_score: null,
     };
 
     render(
@@ -47,8 +47,9 @@ describe("Feature 3: FHA Compliance Audit & Remarks Boundaries", () => {
       }),
     );
 
-    // Verified 100% badge rendered in Section 1 Header
-    expect(screen.getByText("100% FHA COMPLIANT")).toBeInTheDocument();
+    // Honest badge rendered in Section 1 Header (never "100% FHA COMPLIANT")
+    expect(screen.getByText("FHA SCREENED · 0 FLAGS")).toBeInTheDocument();
+    expect(screen.queryByText(/100% FHA COMPLIANT/i)).not.toBeInTheDocument();
     expect(
       screen.queryByText(/Verified 100% FHA Compliant — Zero Violations/i),
     ).not.toBeInTheDocument();
@@ -110,7 +111,7 @@ describe("Feature 3: FHA Compliance Audit & Remarks Boundaries", () => {
     );
 
     // Status badge indicates 5 mitigated violations
-    expect(screen.getByText(/FHA MITIGATED \(5\)/i)).toBeInTheDocument();
+    expect(screen.getAllByText(/SOURCE MITIGATED \(5\)/i).length).toBeGreaterThanOrEqual(1);
     // Section 2 filler report is absent
     expect(
       screen.queryByText(/5 Restricted Phrasing Patterns Neutralized/i),
@@ -196,7 +197,7 @@ describe("Feature 3: FHA Compliance Audit & Remarks Boundaries", () => {
       }),
     );
 
-    expect(screen.getByText(/FHA MITIGATED \(2\)/i)).toBeInTheDocument();
+    expect(screen.getAllByText(/SOURCE MITIGATED \(2\)/i).length).toBeGreaterThanOrEqual(1);
     unmount();
 
     // 2. Corrupted unparseable JSON string falls back to single term or empty array
@@ -232,9 +233,9 @@ describe("Feature 3: FHA Compliance Audit & Remarks Boundaries", () => {
       screen.queryByText(/Fair Housing Act \(FHA\) Compliance Audit & Mitigation Report/i),
     ).not.toBeInTheDocument();
 
-    // Contains direct link to official certificate in Section 1 Header
+    // Contains direct action for Fair Housing Screening & Property Intelligence Report
     const certButton = screen.getByRole("button", {
-      name: /Official Certificate \(PDF\)/i,
+      name: /Intelligence & FHA Report \(PDF\)/i,
     });
     expect(certButton).toBeInTheDocument();
 
