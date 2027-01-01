@@ -180,7 +180,7 @@ describe("Tier 3 Pairwise Interactions", () => {
 
     // Section 1: Header shows active Pro intelligence card
     expect(screen.getByText("RESEARCH+ ACTIVE")).toBeInTheDocument();
-    expect(screen.getByText(/FHA MITIGATED \(3\)/i)).toBeInTheDocument();
+    expect(screen.getAllByText(/SOURCE MITIGATED \(3\)/i).length).toBeGreaterThanOrEqual(1);
 
     // Section 2 filler card is cleanly omitted
     expect(
@@ -217,13 +217,13 @@ describe("Tier 3 Pairwise Interactions", () => {
     // Statutory audit authority verified
     expect(screen.getAllByText(/42 U.S.C. § 3604\(c\)/i).length).toBeGreaterThanOrEqual(1);
 
-    // Mitigated determination score (70%) transferred to certificate determination
-    expect(screen.getByText(/70% COMPLIANT/i)).toBeInTheDocument();
+    // Mitigated source count & status badge transferred to report determination
+    expect(screen.getAllByText(/SOURCE MITIGATED \(3\)/i).length).toBeGreaterThanOrEqual(1);
 
-    // Mitigation statements transferred to certificate body
+    // Mitigation statements transferred to report body
     expect(
       screen.getByText(
-        /Flagged: "walking distance to Catholic Church" → Sanitized to compliant amenity statement/i,
+        /Flagged: "walking distance to Catholic Church" → Sanitized in generated copy/i,
       ),
     ).toBeInTheDocument();
 
@@ -247,8 +247,9 @@ describe("Tier 3 Pairwise Interactions", () => {
       }),
     );
 
-    // 1. FHA compliance status badge verified in header, Section 2 filler omitted
-    expect(screen.getByText("100% FHA COMPLIANT")).toBeInTheDocument();
+    // 1. Honest FHA screening status badge verified in header, Section 2 filler omitted
+    expect(screen.getByText("FHA SCREENED · 0 FLAGS")).toBeInTheDocument();
+    expect(screen.queryByText(/100% FHA COMPLIANT/i)).not.toBeInTheDocument();
     expect(
       screen.queryByText(/Verified 100% FHA Compliant — Zero Violations/i),
     ).not.toBeInTheDocument();

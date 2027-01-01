@@ -17,7 +17,12 @@ import {
   buildAnchoredAddress,
   hasGeographicAnchor,
 } from "../_shared/llm.ts";
-import { parseExistingListingFHA } from "../_shared/fha.ts";
+import {
+  FHA_RUBRIC_VERSION,
+  buildFhaRubricReport,
+  parseExistingListingFHA,
+  scanTextAgainstFhaRubric,
+} from "../_shared/fha.ts";
 import { sanitizeForLLM } from "../_shared/security.ts";
 import { resolvePlanTier } from "../_shared/planTier.ts";
 import { fetchVerifiedAmenities } from "../_shared/googlePlaces.ts";
@@ -287,7 +292,7 @@ async function process(propertyId: string, reason?: string) {
     type FhaResult = {
       compliantParts: string | null;
       violations: string[] | null;
-      complianceScore: number;
+      complianceScore: number | null;
       categories: Record<string, unknown> | null;
       latencyMs: number;
       usage: TokenUsage;
@@ -298,19 +303,19 @@ async function process(propertyId: string, reason?: string) {
         return {
           compliantParts: null,
           violations: null,
-          complianceScore: 100,
+          complianceScore: null,
           categories: {
             protected_classes: {
               passed: true,
-              reasoning: "No existing description text supplied or found to audit.",
+              reasoning: "No active or historical source listing copy found to audit.",
             },
             steering_coded_language: {
               passed: true,
-              reasoning: "No existing description text supplied or found to audit.",
+              reasoning: "No active or historical source listing copy found to audit.",
             },
             demographics_character: {
               passed: true,
-              reasoning: "No existing description text supplied or found to audit.",
+              reasoning: "No active or historical source listing copy found to audit.",
             },
           },
           latencyMs: 0,
@@ -341,6 +346,7 @@ async function process(propertyId: string, reason?: string) {
         const {
           parsed: extracted,
           raw: extractRaw,
+          citations: extractCitations,
           usage: extractionUsage,
         } = await extractWithPerplexity(
           perplexityKey,
@@ -373,6 +379,7 @@ async function process(propertyId: string, reason?: string) {
         return {
           extracted,
           extractRaw,
+          extractCitations,
           extractionUsage,
           extractionLatency,
           existingListingRaw: extracted.existing_listing_description as string | undefined,
@@ -510,6 +517,7 @@ async function process(propertyId: string, reason?: string) {
     const {
       extracted,
       extractRaw,
+      extractCitations,
       extractionUsage,
       extractionLatency,
       existingListingRaw,
@@ -526,7 +534,21 @@ async function process(propertyId: string, reason?: string) {
     const { enrich, enrichRaw, enrichmentUsage, enrichmentLatency, cached, modelVersion } =
       enrichResult;
 
-    await supabase
+    const extractedSourceUrl =
+      typeof extracted.source_listing_url === "string" && extracted.source_listing_url.startsWith("http")
+        ? extracted.source_listing_url
+        : null;
+    const listingHistory = Array.isArray(extracted.listing_history) ? extracted.listing_history : null;
+    const listingStatus =
+      typeof extracted.listing_status === "string" && extracted.listing_status.trim()
+        ? extracted.listing_status.trim()
+        : null;
+    const mlsNumber =
+      typeof extracted.mls_number === "string" && extracted.mls_number.trim()
+        ? extracted.mls_number.trim()
+        : null;
+
+    const { error: propUpdateErr } = await supabase
       .from("properties")
       .update({
         address: resolvedAddress || (extracted.address as string) || property.address,
@@ -535,6 +557,11 @@ async function process(propertyId: string, reason?: string) {
         sqft: extracted.sqft ?? null,
         price: extracted.price ?? null,
         year_built: extracted.year_built ?? null,
+        mls_number: mlsNumber ?? property.mls_number ?? null,
+        source_url: property.source_url || extractedSourceUrl || null,
+        listing_status: listingStatus,
+        listing_history: listingHistory,
+        source_citations: extractCitations.length > 0 ? extractCitations : null,
         property_type: property.property_type ?? extracted.property_type ?? null,
         existing_listing_raw: existingListingRaw ?? null,
         fha_compliant_listing_parts: fhaCompliantParts,
@@ -549,6 +576,11 @@ async function process(propertyId: string, reason?: string) {
         extraction_model_version: "perplexity-sonar-pro",
       })
       .eq("id", propertyId);
+
+    if (propUpdateErr) {
+      log(propertyId, "property_extract_update_failed", { error: propUpdateErr.message });
+      throw new Error(`Failed to persist extracted property details: ${propUpdateErr.message}`);
+    }
 
     if (!cached) {
       await setCachedEnrichment(
@@ -570,7 +602,7 @@ async function process(propertyId: string, reason?: string) {
     });
     await updateStep(supabase, propertyId, "analyzing_neighborhood");
 
-    await supabase.from("enrichments").insert({
+    const { error: enrichInsertErr } = await supabase.from("enrichments").insert({
       property_id: propertyId,
       schools: enrich.schools ?? null,
       transit_options: enrich.transit_options ?? null,
@@ -583,6 +615,9 @@ async function process(propertyId: string, reason?: string) {
       enrichment_latency_ms: enrichmentLatency,
       enrichment_model_version: modelVersion,
     });
+    if (enrichInsertErr) {
+      log(propertyId, "enrichments_insert_failed", { error: enrichInsertErr.message });
+    }
 
     // 3) COPY GENERATION (3 parallel chat completions)
     failedStep = "copy_generation";
@@ -649,6 +684,7 @@ async function process(propertyId: string, reason?: string) {
     let copyInputTokens = 0;
     let copyOutputTokens = 0;
     let copyCostUsd = 0;
+    const generatedCopiesForRubric: Array<{ copyType: string; content: string }> = [];
 
     for (const r of results) {
       if (r.status !== "fulfilled") {
@@ -666,25 +702,59 @@ async function process(propertyId: string, reason?: string) {
       copyOutputTokens += r.value.usage.outputTokens;
       copyCostUsd += r.value.usage.costUsd;
 
-      const { error: insErr } = await supabase.from("copy_generations").insert({
-        property_id: propertyId,
-        user_id: userId,
-        batch_id: batchId,
-        copy_type: r.value.copy_type,
-        generation_number: r.value.generation_number,
-        content: r.value.content,
-        model_used: "gpt-4o-mini",
-        fha_compliance_check: true,
-        generation_latency_ms: r.value.latencyMs,
-      });
+      const copyScan = scanTextAgainstFhaRubric(r.value.content, r.value.copy_type);
+      const copyPassed = copyScan.matches.length === 0;
+
+      const { data: insertedCopy, error: insErr } = await supabase
+        .from("copy_generations")
+        .insert({
+          property_id: propertyId,
+          user_id: userId,
+          batch_id: batchId,
+          copy_type: r.value.copy_type,
+          generation_number: r.value.generation_number,
+          content: r.value.content,
+          model_used: "gpt-4o-mini",
+          fha_compliance_check: copyPassed,
+          generation_latency_ms: r.value.latencyMs,
+        })
+        .select("id")
+        .single();
       if (insErr) {
         log(propertyId, "copy_insert_failed", { error: insErr.message });
         continue;
       }
+
+      generatedCopiesForRubric.push({ copyType: r.value.copy_type, content: r.value.content });
+
+      if (insertedCopy?.id) {
+        const { error: checkErr } = await supabase.from("compliance_checks").insert({
+          copy_generation_id: insertedCopy.id,
+          board: FHA_RUBRIC_VERSION,
+          passed: copyPassed,
+          violations: copyScan.matches.map((m) => ({
+            rule_id: m.ruleId,
+            category: m.category,
+            authority: m.authority,
+            label: m.label,
+            matched_phrase: m.matchedPhrase,
+          })),
+        });
+        if (checkErr) {
+          log(propertyId, "compliance_check_insert_failed", { error: checkErr.message });
+        }
+      }
+
       successCount++;
     }
 
     if (successCount === 0) throw new Error("All copy generations failed");
+
+    const fhaRubricReport = buildFhaRubricReport({
+      existingListingRaw,
+      sourceViolations: fhaViolations,
+      generatedCopies: generatedCopiesForRubric,
+    });
 
     // Record costs
     const totalCost =
@@ -714,6 +784,7 @@ async function process(propertyId: string, reason?: string) {
         status: "complete",
         enrichment_step: "done",
         failed_step: null,
+        fha_rubric_report: fhaRubricReport,
       })
       .eq("id", propertyId);
 

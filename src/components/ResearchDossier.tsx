@@ -20,6 +20,7 @@ import type {
 import type { PropertyWithCopies } from "@/hooks/usePropertyPolling";
 import FhaComplianceCertificateModal from "@/components/FhaComplianceCertificateModal";
 import { RetroButton } from "@/components/retro";
+import { deriveFhaAuditBadges } from "@/lib/fhaReport";
 
 interface ResearchDossierProps {
   enrichmentData: EnrichmentData;
@@ -152,36 +153,31 @@ export default function ResearchDossier({
   const walkCategory = getWalkabilityCategory(walkability_score);
   const address = property?.address;
 
-  // Safe violations array parsing
-  let violations: string[] = [];
-  const rawViolations = (property as Record<string, unknown> | null)?.fha_violations;
-  try {
-    if (Array.isArray(rawViolations)) {
-      violations = rawViolations.filter((v): v is string => typeof v === "string");
-    } else if (typeof rawViolations === "string") {
-      try {
-        const parsed = JSON.parse(rawViolations);
-        if (Array.isArray(parsed)) {
-          violations = parsed.filter((v): v is string => typeof v === "string");
-        } else if (typeof parsed === "string") {
-          violations = [parsed];
-        }
-      } catch {
-        if (rawViolations.trim()) {
-          violations = [rawViolations.trim()];
-        }
-      }
-    }
-  } catch {
-    violations = [];
-  }
-  const hasViolations = violations.length > 0;
+  const { copyBadge, sourceBadge, rubricReport } = deriveFhaAuditBadges(property);
+  const listingHistory = Array.isArray(property?.listing_history)
+    ? property.listing_history.filter((ev) => ev && typeof ev.event === "string")
+    : [];
+  const extractionCitations = Array.isArray(property?.source_citations)
+    ? property.source_citations.filter((c) => c && typeof c.url === "string")
+    : [];
+
+  const toneBadgeClasses = (tone: "clean" | "warn" | "neutral") => {
+    if (tone === "warn") return "bg-amber-50 text-amber-900 border border-amber-400";
+    if (tone === "clean") return "bg-emerald-50 text-emerald-900 border border-emerald-400";
+    return "bg-slate-100 text-slate-800 border border-slate-400";
+  };
 
   return (
     <div className="space-y-4 font-system text-win95-12">
       {/* ── 1. PROPERTY & AUDIT HEADER ── */}
       <div className="win95-window">
-        <div className="win95-titlebar bg-gradient-to-r from-[#800000] to-[#c04040] text-white flex items-center justify-between">
+        <div
+          className={`win95-titlebar text-white flex items-center justify-between ${
+            isProUser
+              ? "bg-gradient-to-r from-[var(--win95-blue)] to-[var(--win95-blue-light)]"
+              : "bg-gradient-to-r from-[#800000] to-[#c04040]"
+          }`}
+        >
           <span className="font-bold text-win95-12 truncate pl-1 flex items-center gap-1.5">
             PLG Research+ Intelligence Card
           </span>
@@ -195,17 +191,33 @@ export default function ResearchDossier({
               <div className="font-bold text-win95-14 text-[var(--foreground)]">
                 {property?.address || "Searched Property"}
               </div>
-              <div className="text-win95-11 text-muted-foreground mt-0.5">
-                {[
-                  property?.beds != null ? `${property.beds} Beds` : null,
-                  property?.baths != null ? `${property.baths} Baths` : null,
-                  property?.sqft != null && !isNaN(Number(property.sqft))
-                    ? `${Number(property.sqft).toLocaleString()} SqFt`
-                    : null,
-                  property?.property_type ? property.property_type.toUpperCase() : null,
-                ]
-                  .filter(Boolean)
-                  .join(" • ") || "Listing Data Verified"}
+              <div className="text-win95-11 text-muted-foreground mt-0.5 flex flex-wrap gap-x-1.5">
+                <span>
+                  {[
+                    property?.beds != null ? `${property.beds} Beds` : null,
+                    property?.baths != null ? `${property.baths} Baths` : null,
+                    property?.sqft != null && !isNaN(Number(property.sqft))
+                      ? `${Number(property.sqft).toLocaleString()} SqFt`
+                      : null,
+                    property?.year_built != null ? `Built ${property.year_built}` : null,
+                    property?.price != null ? formatCurrency(property.price) : null,
+                    property?.listing_status ? property.listing_status : null,
+                    property?.mls_number ? `MLS #${property.mls_number}` : null,
+                    property?.property_type ? property.property_type.toUpperCase() : null,
+                  ]
+                    .filter(Boolean)
+                    .join(" • ") || "No structured property specs returned"}
+                </span>
+                {property?.source_url && (
+                  <a
+                    href={property.source_url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-blue-700 underline font-bold hover:text-blue-900"
+                  >
+                    Source Listing ↗
+                  </a>
+                )}
               </div>
               {(property?.listing_agent || property?.listing_office) && (
                 <div className="text-[10px] text-slate-700 mt-1">
@@ -216,21 +228,22 @@ export default function ResearchDossier({
               )}
             </div>
 
-            {/* Right side status badge & Official Certificate action */}
+            {/* Right side honest status badges & Report PDF action */}
             <div className="flex flex-wrap items-center gap-2 shrink-0">
-              {/* Flat Status Badge (not a fake button) */}
               <div
-                className={`win95-inset px-2.5 py-1 text-center font-bold text-win95-11 flex items-center gap-1.5 ${
-                  hasViolations
-                    ? "bg-amber-50 text-amber-900 border border-amber-400"
-                    : "bg-emerald-50 text-emerald-900 border border-emerald-400"
-                }`}
-                title="Statutory Fair Housing Act (FHA) compliance status"
+                className={`win95-inset px-2.5 py-1 text-center font-bold text-win95-11 flex items-center gap-1.5 ${toneBadgeClasses(copyBadge.tone)}`}
+                title={copyBadge.detail}
               >
-                <span>{hasViolations ? "⚠" : "✔"}</span>
                 <span>
-                  {hasViolations ? `FHA MITIGATED (${violations.length})` : "100% FHA COMPLIANT"}
+                  {copyBadge.tone === "warn" ? "⚠" : copyBadge.tone === "clean" ? "✔" : "•"}
                 </span>
+                <span>{copyBadge.label}</span>
+              </div>
+              <div
+                className={`win95-inset px-2 py-1 text-center font-bold text-[10px] ${toneBadgeClasses(sourceBadge.tone)}`}
+                title={sourceBadge.detail}
+              >
+                {sourceBadge.label}
               </div>
               {/* View original listing remarks toggle */}
               {property?.existing_listing_raw && (
@@ -243,18 +256,57 @@ export default function ResearchDossier({
                 </button>
               )}
 
-              {/* Primary action to view/print official certificate */}
+              {/* Primary action to view/print report PDF */}
               <RetroButton
                 variant="primary"
                 onClick={() => setShowCertModal(true)}
                 className="bg-[var(--win95-blue)] text-white font-bold flex items-center gap-1.5 px-3 py-1 text-win95-11 cursor-pointer hover:bg-blue-900 active:win95-pressed"
-                title="View, export, or print official signed FHA Compliance Certificate for broker file"
+                title="View, export, or print Fair Housing Screening & Property Intelligence Report"
               >
                 <span>📋</span>
-                <span>Official Certificate (PDF)</span>
+                <span>Intelligence &amp; FHA Report (PDF)</span>
               </RetroButton>
             </div>
           </div>
+
+          {/* Rubric & Listing History summary row */}
+          {(rubricReport || listingHistory.length > 0) && (
+            <div className="win95-inset bg-white p-2.5 text-win95-11 space-y-2">
+              {rubricReport && (
+                <div className="text-[11px] text-slate-700 flex flex-wrap items-center justify-between gap-2">
+                  <span>
+                    <strong>Rubric ({rubricReport.rubric_version}):</strong>{" "}
+                    {rubricReport.rules_checked_count} statutory pattern rules checked across{" "}
+                    {rubricReport.generated_copy_audit.total_words_scanned} generated words (
+                    {rubricReport.generated_copy_audit.formats_checked.join(", ").toUpperCase()}) —{" "}
+                    {rubricReport.generated_copy_audit.flags_detected} flags detected.
+                  </span>
+                </div>
+              )}
+              {listingHistory.length > 0 && (
+                <div className="border-t border-slate-200 pt-2">
+                  <div className="font-bold text-[10px] uppercase text-slate-600 mb-1">
+                    Public Listing &amp; Price History ({listingHistory.length})
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-1 text-[11px]">
+                    {listingHistory.slice(0, 6).map((item, idx) => (
+                      <div key={idx} className="text-slate-800 flex items-center gap-1.5">
+                        <span className="font-mono text-slate-500">{item.date || "Date N/A"}</span>
+                        <span>·</span>
+                        <span className="font-bold">{item.event}</span>
+                        {item.price != null && (
+                          <span className="text-slate-700">({formatCurrency(item.price)})</span>
+                        )}
+                        {item.source && (
+                          <span className="text-[10px] text-slate-500">[{item.source}]</span>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
 
           {/* Toggleable original listing text view */}
           {showRawListing && property?.existing_listing_raw && (
@@ -517,9 +569,16 @@ export default function ResearchDossier({
                 The property facts and neighborhood metrics above were verified using real-time
                 search queries across public records and real estate sources:
               </p>
-              {hasKeySources ? (
+              {hasKeySources || extractionCitations.length > 0 ? (
                 <div className="win95-inset bg-white divide-y divide-slate-100 max-h-56 overflow-y-auto">
-                  {(key_sources as KeySource[]).map((source, idx) => (
+                  {[
+                    ...extractionCitations.map((c) => ({
+                      name: c.name,
+                      url: c.url,
+                      facts_provided: "Public property & listing record extraction",
+                    })),
+                    ...((key_sources as KeySource[]) || []),
+                  ].map((source, idx) => (
                     <a
                       key={idx}
                       href={source.url}

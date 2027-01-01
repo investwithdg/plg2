@@ -67,8 +67,8 @@ describe("Feature 3: FHA Compliance Audit & Remarks Retention", () => {
     expect(computeComplianceScore(null, ["t1", "t2", "t3", "t4", "t5"])).toBe(70);
   });
 
-  // Test 2: 100% compliant badge display and Section 2 filler absence
-  it("renders 100% FHA COMPLIANT badge and clean status when property has zero violations without Section 2 filler", () => {
+  // Test 2: Honest screening badge display and Section 2 filler absence
+  it("renders FHA SCREENED · 0 FLAGS badge and clean status without 100% boilerplate or Section 2 filler", () => {
     render(
       React.createElement(ResearchDossier, {
         property: mockCompleteProperty,
@@ -77,9 +77,10 @@ describe("Feature 3: FHA Compliance Audit & Remarks Retention", () => {
       }),
     );
 
-    // Flat status badge shows 100% FHA COMPLIANT
-    const badge = screen.getByText("100% FHA COMPLIANT");
+    // Honest status badge reflects actual audited source remarks
+    const badge = screen.getByText("FHA SCREENED · 0 FLAGS");
     expect(badge).toBeInTheDocument();
+    expect(screen.queryByText("100% FHA COMPLIANT")).not.toBeInTheDocument();
 
     // Section 2 filler card and boilerplate are cleanly removed
     expect(
@@ -92,7 +93,7 @@ describe("Feature 3: FHA Compliance Audit & Remarks Retention", () => {
   });
 
   // Test 3: Mitigated badge and neutralized terms display
-  it("renders FHA MITIGATED badge in header while omitting Section 2 filler report", () => {
+  it("renders SOURCE MITIGATED badge in header while omitting Section 2 filler report", () => {
     render(
       React.createElement(ResearchDossier, {
         property: mockViolationsProperty,
@@ -101,8 +102,8 @@ describe("Feature 3: FHA Compliance Audit & Remarks Retention", () => {
       }),
     );
 
-    // Status badge shows FHA MITIGATED (3)
-    expect(screen.getByText("FHA MITIGATED (3)")).toBeInTheDocument();
+    // Status badges show SOURCE MITIGATED (3)
+    expect(screen.getAllByText("SOURCE MITIGATED (3)").length).toBeGreaterThanOrEqual(1);
 
     // Section 2 filler report is removed
     expect(screen.queryByText(/Restricted Phrasing Pattern/i)).not.toBeInTheDocument();
@@ -164,9 +165,9 @@ describe("Feature 3: FHA Compliance Audit & Remarks Retention", () => {
       expect(btn.textContent).not.toMatch(/placeholder|filler|dummy/i);
     }
 
-    // Official Certificate PDF action is present and clickable
+    // Report PDF action is present and clickable
     const certButton = screen.getByTitle(
-      "View, export, or print official signed FHA Compliance Certificate for broker file",
+      "View, export, or print Fair Housing Screening & Property Intelligence Report",
     );
     expect(certButton).toBeInTheDocument();
 

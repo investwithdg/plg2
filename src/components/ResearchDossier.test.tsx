@@ -115,7 +115,7 @@ describe("ResearchDossier Component", () => {
   });
 
   describe("FHA Status Badge in Section 1 Header", () => {
-    it("renders concise '100% FHA COMPLIANT' badge when zero violations exist", () => {
+    it("renders honest 'FHA SCREENED · 0 FLAGS' badge when source remarks are present with zero violations", () => {
       render(
         <ResearchDossier
           property={mockCompleteProperty}
@@ -124,12 +124,33 @@ describe("ResearchDossier Component", () => {
         />,
       );
 
-      const badge = screen.getByText("100% FHA COMPLIANT");
+      const badge = screen.getByText("FHA SCREENED · 0 FLAGS");
       expect(badge).toBeInTheDocument();
       expect(badge.closest("div")).toHaveClass("bg-emerald-50");
+      expect(screen.queryByText(/100% FHA COMPLIANT/i)).not.toBeInTheDocument();
     });
 
-    it("renders concise 'FHA MITIGATED (N)' badge when violations exist", () => {
+    it("renders 'COPY SCREENED · NO SOURCE TEXT' and 'SOURCE LISTING: NOT LISTED' for unlisted addresses", () => {
+      const unlistedProperty = {
+        ...mockCompleteProperty,
+        existing_listing_raw: null,
+        fha_violations: null,
+        fha_compliance_score: null,
+      };
+      render(
+        <ResearchDossier
+          property={unlistedProperty}
+          enrichmentData={mockEnrichmentData}
+          isProUser={true}
+        />,
+      );
+
+      expect(screen.getByText("COPY SCREENED · NO SOURCE TEXT")).toBeInTheDocument();
+      expect(screen.getByText("SOURCE LISTING: NOT LISTED")).toBeInTheDocument();
+      expect(screen.queryByText(/100% FHA COMPLIANT/i)).not.toBeInTheDocument();
+    });
+
+    it("renders concise 'SOURCE MITIGATED (N)' badge when violations exist", () => {
       render(
         <ResearchDossier
           property={mockViolationsProperty}
@@ -138,9 +159,9 @@ describe("ResearchDossier Component", () => {
         />,
       );
 
-      const badge = screen.getByText("FHA MITIGATED (3)");
-      expect(badge).toBeInTheDocument();
-      expect(badge.closest("div")).toHaveClass("bg-amber-50");
+      const badges = screen.getAllByText("SOURCE MITIGATED (3)");
+      expect(badges.length).toBeGreaterThanOrEqual(1);
+      expect(badges[0].closest("div")).toHaveClass("bg-amber-50");
     });
   });
 
@@ -198,8 +219,8 @@ describe("ResearchDossier Component", () => {
     });
   });
 
-  describe("Official Certificate (PDF) Button & Modal Interaction", () => {
-    it("renders Official Certificate (PDF) button in Section 1 and opens certificate modal on click", () => {
+  describe("Intelligence & FHA Report (PDF) Button & Modal Interaction", () => {
+    it("renders Intelligence & FHA Report (PDF) button in Section 1 and opens report modal on click", () => {
       render(
         <ResearchDossier
           property={mockCompleteProperty}
@@ -209,19 +230,19 @@ describe("ResearchDossier Component", () => {
       );
 
       const certBtn = screen.getByRole("button", {
-        name: /Official Certificate \(PDF\)/i,
+        name: /Intelligence & FHA Report \(PDF\)/i,
       });
       expect(certBtn).toBeInTheDocument();
 
       // Modal is not visible initially
       expect(
-        screen.queryByText("FHA Fair Housing Compliance Certificate — Official Record"),
+        screen.queryByText("Fair Housing Screening & Property Intelligence Report"),
       ).not.toBeInTheDocument();
 
       // Clicking opens the modal
       fireEvent.click(certBtn);
       expect(
-        screen.getByText("FHA Fair Housing Compliance Certificate — Official Record"),
+        screen.getByText("Fair Housing Screening & Property Intelligence Report"),
       ).toBeInTheDocument();
     });
   });

@@ -177,7 +177,7 @@ describe("Tier 4: Real-World Application Scenarios", () => {
     );
 
     // 2. Status badge shows mitigated count and Section 2 filler is removed
-    expect(screen.getByText(/FHA MITIGATED \(3\)/i)).toBeInTheDocument();
+    expect(screen.getAllByText(/SOURCE MITIGATED \(3\)/i).length).toBeGreaterThanOrEqual(1);
     expect(
       screen.queryByText(/Fair Housing Act \(FHA\) Compliance Audit & Mitigation Report/i),
     ).not.toBeInTheDocument();
@@ -191,7 +191,7 @@ describe("Tier 4: Real-World Application Scenarios", () => {
       screen.getByText(/Charming property located in walking distance to Catholic Church/i),
     ).toBeInTheDocument();
 
-    // 4. Open official certificate modal
+    // 4. Open report modal
     rerender(
       React.createElement(FhaComplianceCertificateModal, {
         isOpen: true,
@@ -202,8 +202,8 @@ describe("Tier 4: Real-World Application Scenarios", () => {
       }),
     );
 
-    // 5. Certificate contains official audit ID and determination
-    expect(screen.getByText(/70% COMPLIANT/i)).toBeInTheDocument();
+    // 5. Report contains official audit ID and mitigated status
+    expect(screen.getAllByText(/SOURCE MITIGATED \(3\)/i).length).toBeGreaterThanOrEqual(1);
     const copyIdBtn = screen.getByRole("button", { name: "Copy ID" });
     fireEvent.click(copyIdBtn);
 
@@ -315,11 +315,11 @@ describe("Tier 4: Real-World Application Scenarios", () => {
 
     // Active unblurred intelligence
     expect(screen.getByText("RESEARCH+ ACTIVE")).toBeInTheDocument();
-    expect(screen.getByText(/FHA MITIGATED \(3\)/i)).toBeInTheDocument();
+    expect(screen.getAllByText(/SOURCE MITIGATED \(3\)/i).length).toBeGreaterThanOrEqual(1);
     expect(screen.getByText(/\$540,000/i)).toBeInTheDocument();
     expect(screen.getByText(/Springfield Elementary/i)).toBeInTheDocument();
 
-    // ── Phase 4: Pro user opens and prints unbranded official signed certificate ──
+    // ── Phase 4: Pro user opens and prints unbranded report ──
     rerender(
       React.createElement(FhaComplianceCertificateModal, {
         isOpen: true,
@@ -331,11 +331,11 @@ describe("Tier 4: Real-World Application Scenarios", () => {
       }),
     );
 
-    // Unbranded certificate determination
+    // Unbranded report determination
     expect(container.querySelector("#fha-certificate-sheet")?.textContent).not.toMatch(
       /PropertyListingGenerator\.com/i,
     );
-    expect(screen.getByText(/70% COMPLIANT/i)).toBeInTheDocument();
+    expect(screen.getAllByText(/SOURCE MITIGATED \(3\)/i).length).toBeGreaterThanOrEqual(1);
 
     const printBtn = screen.getByRole("button", { name: /Print \/ Save as PDF/i });
     expect(printBtn).toBeInTheDocument();

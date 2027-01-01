@@ -22,6 +22,53 @@ export interface FhaCategories {
   demographics_character?: FhaCategoryCheck;
 }
 
+export interface FhaRubricCategoryEntry {
+  id: string;
+  title: string;
+  authority: string;
+  rules_checked: number;
+  source_flags: string[];
+  copy_flags: string[];
+  status: "no_flags" | "mitigated" | "flagged";
+  evidence: string;
+}
+
+export interface FhaRubricReport {
+  rubric_version: string;
+  rules_checked_count: number;
+  source_audit: {
+    status: "audited" | "not_listed";
+    raw_char_count: number;
+    violations: string[];
+  };
+  generated_copy_audit: {
+    formats_checked: string[];
+    total_words_scanned: number;
+    flags_detected: number;
+    flagged_items: Array<{
+      ruleId: string;
+      category: string;
+      authority: string;
+      label: string;
+      matchedPhrase: string;
+      copyType?: string;
+    }>;
+  };
+  categories: FhaRubricCategoryEntry[];
+}
+
+export interface ListingHistoryEvent {
+  date?: string | null;
+  event: string;
+  price?: number | null;
+  source?: string | null;
+}
+
+export interface SourceCitation {
+  name?: string;
+  url: string;
+}
+
 export interface PropertyWithCopies {
   id: string;
   address: string;
@@ -30,6 +77,12 @@ export interface PropertyWithCopies {
   baths: number | null;
   sqft: number | null;
   price: number | null;
+  year_built?: number | null;
+  mls_number?: string | null;
+  source_url?: string | null;
+  listing_status?: string | null;
+  listing_history?: ListingHistoryEvent[] | null;
+  source_citations?: SourceCitation[] | null;
   status: PropertyStatus;
   enrichment_step: EnrichmentStep;
   fha_violations: string[] | null;
@@ -39,6 +92,7 @@ export interface PropertyWithCopies {
   listing_office: string | null;
   fha_compliance_score: number | null;
   fha_categories: FhaCategories | null;
+  fha_rubric_report?: FhaRubricReport | null;
   created_at: string;
 }
 
@@ -197,7 +251,7 @@ export function usePropertyPolling(
           const { data, error: fetchErr } = await supabase
             .from("properties")
             .select(
-              "id, address, property_type, status, enrichment_step, extraction_status, failed_step, beds, baths, sqft, price, fha_violations, fha_compliant_listing_parts, existing_listing_raw, listing_agent, listing_office, fha_compliance_score, fha_categories, created_at",
+              "id, address, property_type, status, enrichment_step, extraction_status, failed_step, beds, baths, sqft, price, year_built, mls_number, source_url, listing_status, listing_history, source_citations, fha_violations, fha_compliant_listing_parts, existing_listing_raw, listing_agent, listing_office, fha_compliance_score, fha_categories, fha_rubric_report, created_at",
             )
             .eq("id", propId)
             .maybeSingle();
@@ -205,7 +259,7 @@ export function usePropertyPolling(
             if (!data) setError("Property not found");
             return;
           }
-          handlePropertyUpdate(data as Record<string, unknown>);
+          handlePropertyUpdate(data as unknown as Record<string, unknown>);
         }
       } catch (err) {
         console.error("Fallback poll error:", err);

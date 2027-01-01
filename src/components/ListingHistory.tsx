@@ -101,7 +101,7 @@ export default function ListingHistory({
     const propertyPromise = supabase
       .from("properties")
       .select(
-        "id, address, property_type, status, enrichment_step, extraction_status, failed_step, beds, baths, sqft, price, fha_violations, fha_compliant_listing_parts, existing_listing_raw, listing_agent, listing_office, fha_compliance_score, fha_categories, created_at",
+        "id, address, property_type, status, enrichment_step, extraction_status, failed_step, beds, baths, sqft, price, year_built, mls_number, source_url, listing_status, listing_history, source_citations, fha_violations, fha_compliant_listing_parts, existing_listing_raw, listing_agent, listing_office, fha_compliance_score, fha_categories, fha_rubric_report, created_at",
       )
       .eq("id", id)
       .maybeSingle();
